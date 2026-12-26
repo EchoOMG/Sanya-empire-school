@@ -1,12 +1,12 @@
-; 三亚中学 · 体育馆互动原型 v0.1-dev
+; 三亚中学校园互动原型 · 体育馆 + 19号教学楼
 ; Godot 4.8 stable / Forward+ / Windows D3D12 or Vulkan (auto)
 
 config_version=5
 
 [application]
 
-config/name="三亚中学 · 体育馆互动原型 v0.1-dev"
-config/description="三亚中学体育馆第一人称探索原型：操场外景、内馆、实时参数热加载、F12 截图反馈。"
+config/name="三亚中学校园互动原型 · 19号教学楼"
+config/description="三亚中学校园第一人称探索原型：操场、体育馆内外景与东区19号教学楼（位置近似复原）；实时参数热加载、F12 截图反馈。"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/show_image=false

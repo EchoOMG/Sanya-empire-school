@@ -6,6 +6,7 @@ game/*.tmp
 # Blender autosaves / caches
 *.blend1
 *.blend2
+tools/blender/_render_cache/
 __pycache__/
 *.pyc
 

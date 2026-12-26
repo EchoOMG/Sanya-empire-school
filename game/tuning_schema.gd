@@ -2,8 +2,8 @@ extends RefCounted
 ## 实时调参白名单与校验器：只接受 schema 中声明的键；非法 JSON / 未知键 / 越界值整份拒绝，保留上一份有效配置。
 
 const SCHEMA := {
-	"title": {"type": "string", "max_len": 120, "default": "三亚中学 · 体育馆互动原型 v0.1-dev"},
-	"subtitle": {"type": "string", "max_len": 240, "default": "操场边的一栋赭红建筑，装着整个放学后的傍晚 · 第一人称可走 · 实时调参开发版"},
+	"title": {"type": "string", "max_len": 120, "default": "三亚中学校园互动原型 · 19号教学楼"},
+	"subtitle": {"type": "string", "max_len": 240, "default": "体育馆在操场西侧，19号教学楼在东区 · 第一人称可走 · 实时调参开发版"},
 	"exterior": {
 		"gym_x": {"type": "float", "min": -180.0, "max": 180.0, "default": -94.4},
 		"gym_z": {"type": "float", "min": -120.0, "max": 120.0, "default": 13.5},

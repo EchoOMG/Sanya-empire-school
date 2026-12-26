@@ -21,7 +21,7 @@ from pathlib import Path
 from mathutils import Vector
 
 BASE = Path(__file__).resolve().parent
-WORK = BASE / "_work"; WORK.mkdir(exist_ok=True)
+WORK = BASE / "_render_cache"; WORK.mkdir(exist_ok=True)
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 MODE = "preview" if "preview" in ARGS else "final"
 VIEWS = ["field", "interior", "cutaway"]

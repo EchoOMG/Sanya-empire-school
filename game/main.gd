@@ -1,7 +1,7 @@
 extends Node3D
-## 三亚中学 · 体育馆互动原型 v0.1-dev
-## 单脚本运行时：程序化操场 + 体育馆外观/内馆 GLB + 第一人称控制 + live_tuning.json 热加载 + F12 截图。
-## 模型来源：prototype/gym_v0.4_complete（外观比例按实拍照片推定，不是实测/施工模型）。
+## 三亚中学校园互动原型 · 19号教学楼（v0.2-b19-dev）
+## 单脚本运行时：程序化操场 + 体育馆外观/内馆 GLB + 东区19号教学楼 GLB + 第一人称控制/参观位 + live_tuning.json 热加载 + F12 截图。
+## 模型来源：models/gym_v0.4 与 models/b19_v0.6 中由本项目自制的概念模型（造型按现场参考与公开资料推定，不是实测/施工模型）。
 
 const Tuning = preload("res://tuning_schema.gd")
 
@@ -45,7 +45,7 @@ const BLUE_COURT_ROWS := [-30.0, -59.5]
 const BLUE_COURT_W := 13.2
 const BLUE_COURT_L := 26.0
 const WORLD_X_MIN := -135.0
-const WORLD_X_MAX := 75.0
+const WORLD_X_MAX := 290.0             # 东扩：覆盖 19号教学楼、东侧步道与入口前广场
 const WORLD_Z_MIN := -100.0
 const WORLD_Z_MAX := 100.0
 const EXTERIOR_START_POS := Vector3(18.0, 0.0, 5.0)
@@ -61,6 +61,78 @@ const INTERIOR_CAPTURE_TARGET := Vector3(-3.0, 7.0, -6.5)
 const INTERIOR_CAPTURE_EYE := 1.95
 const INTERIOR_CAPTURE_FOV := 52.0
 const ENTER_RADIUS := 5.4
+
+# ---- 19号教学楼（东区，卫星锚点近似复原；非实测）----
+# GLB 实测 AABB：X[-6.23,47.97]、Y[-0.18,26.40]、Z[-28.12,28.12]；+X 为 U 形开口方向。
+# Godot 绕 Y 负角度把本地 +X 转向世界 +Z（南）：yaw=-11° → 开口朝东偏南约 11°，屏幕朝 +X 面向中庭。
+const B19_GLB_PATH := "res://assets/b19_v0.6_event.glb"
+const B19_WORLD_CENTER_X := 226.0     # 由卫星 U02 像素相对体育馆估算，误差未实测
+const B19_WORLD_CENTER_Z := 7.0
+const B19_YAW_DEG := -11.0
+const B19_LOCAL_CENTER_X := 20.87     # 用 AABB 几何中心校正原点，使占地中心落在世界估算点
+const B19_PLAYER_RADIUS := 0.32
+# T 参观位（B19 模型本地坐标）：东侧 U 形开口外约 8.3m、中轴略偏北，面向西翼大屏。
+# 参观预设使用 34° 中焦镜头（仅 T 参观期间生效；返回即恢复 live_tuning.player.fov，旧场景默认仍 50°）。
+const B19_VISIT_LOCAL := Vector3(55.8, 0.0, -1.2)
+const B19_LOOK_LOCAL := Vector3(6.88, 2.9, 0.0)
+const B19_PITCH_OFFSET_DEG := 5.15
+const B19_TOUR_FOV := 34.0
+# 东区步道/前广场（同一 B19 本地坐标）。步道从操场东直道外沿起，沿中庭南侧开间入楼，实体铺地止于基座。
+const B19_PROMENADE_X0 := -160.3
+const B19_PROMENADE_X1 := -6.45
+const B19_PROMENADE_Z := 8.5
+const B19_PROMENADE_HALF_W := 1.8
+const B19_FORECOURT_X0 := 47.90
+const B19_FORECOURT_X1 := 67.0
+const B19_FORECOURT_Z0 := -13.5
+const B19_FORECOURT_Z1 := 19.0
+# 源 GLB 的 7 个 M19_Pave_* 材质在导出时丢失 baseColorFactor（庭院拼砖会变纯白）；
+# 这里仅在 Godot 运行时按建模脚本 TILE_COLS 还原底色，不改源文件（程序化木纹仍以平色近似）。
+const B19_PAVE_PALETTE := {
+	"M19_Pave_BeigeLight": "#ccc4b5",
+	"M19_Pave_Beige": "#c1b7a5",
+	"M19_Pave_Tan": "#b08f6b",
+	"M19_Pave_Camel": "#a08367",
+	"M19_Pave_Brown": "#8c6f5b",
+	"M19_Pave_DarkBrown": "#5e544e",
+	"M19_Pave_GreyBlue": "#717478",
+}
+# 源 GLB 的 LED 底板只导出了白色 emissiveFactor，红金竖向渐变（Blender 着色器）丢失会整屏发白。
+# Godot 端用等价竖向色带恢复自发光底板；上方文字/金线/放射光/深红托条仍用原 GLB 材质。
+const B19_LED_SHADER_CODE := """
+shader_type spatial;
+render_mode cull_disabled;
+varying float height_t;
+void vertex() {
+	height_t = clamp((VERTEX.y - 0.5) / 4.5, 0.0, 1.0);
+}
+void fragment() {
+	vec3 c = vec3(0.259, 0.024, 0.043);
+	c = mix(c, vec3(0.620, 0.063, 0.086), clamp((height_t - 0.0) / 0.22, 0.0, 1.0));
+	c = mix(c, vec3(0.886, 0.173, 0.106), clamp((height_t - 0.22) / 0.25, 0.0, 1.0));
+	c = mix(c, vec3(0.769, 0.102, 0.090), clamp((height_t - 0.47) / 0.21, 0.0, 1.0));
+	c = mix(c, vec3(0.502, 0.051, 0.071), clamp((height_t - 0.68) / 0.18, 0.0, 1.0));
+	c = mix(c, vec3(0.282, 0.031, 0.055), clamp((height_t - 0.86) / 0.14, 0.0, 1.0));
+	vec3 lit = pow(c, vec3(2.2));
+	ALBEDO = lit * 0.25;
+	ROUGHNESS = 0.24;
+	METALLIC = 0.08;
+	EMISSION = lit * 1.22;
+}
+"""
+# 原 GLB 的主标题金字发光能量偏高，远距 bloom 会略糊笔画；只在实例材质上收一点亮度（暖白角标/副标已改 Label3D）。
+const B19_SCREEN_EMISSION_SCALE := {
+	"M19_ScreenEvent_TitleGold": 1.75,
+}
+# 角标“2026届”和细副标用原 GLB 挤出网格在 49m 外会因 bloom/低像素粘连；隐藏这两片网格，
+# 用游戏字体 SystemFont 高分辨率 Label3D 贴在原位重绘（保留原徽章底板、金框、深红托条与原主标题）。
+const B19_LED_TEXT_REPLACED := ["B19_WestScreen_LED_EventYearBadge", "B19_WestScreen_LED_EventSubtitle"]
+const B19_LED_YEAR_TEXT := "2026届"
+const B19_LED_SUBTITLE_TEXT := "三亚中学2026届高三百日冲刺誓师大会"
+const B19_LED_YEAR_WIDTH := 1.86
+const B19_LED_SUBTITLE_WIDTH := 6.55
+const B19_LED_YEAR_POS := Vector3(6.94, 4.20, 0.0)
+const B19_LED_SUBTITLE_POS := Vector3(6.94, 2.08, 0.0)
 
 # ---- 程序化昼夜 / 天气循环常量 ----
 const SUNRISE_HOUR := 6.25          # 06:15 日出
@@ -117,6 +189,7 @@ var status_out_arg := ""
 var status_out_abs := ""
 var exit_after := 0.0
 var qa_cam_args: Array = []
+var qa_fov_arg := 0.0
 var selftest := false
 var selftest_checks := 0
 var selftest_failures := 0
@@ -137,6 +210,17 @@ var exterior_root: Node3D
 var site_root: Node3D
 var gym_root: Node3D
 var gym_model: Node3D
+var b19_root: Node3D
+var b19_model: Node3D
+var b19_site_root: Node3D
+var b19_rect_blockers: Array[Rect2] = []
+var b19_circle_blockers: Array[Vector3] = []
+var b19_pave_fixed := 0
+var b19_led_material: ShaderMaterial
+var b19_led_patched := false
+var b19_screen_emission_overrides: Dictionary = {}
+var b19_led_text_replaced := 0
+var b19_led_labels: Array[Label3D] = []
 var interior_root: Node3D
 var interior_model: Node3D
 var interior_lights_root: Node3D
@@ -179,6 +263,13 @@ var free_cam_active := false
 var free_cam_pos := Vector3(25.0, 65.0, 95.0)
 var free_cam_fov := 55.0
 var overview_args: Array = []
+var controls_label: Label
+var _b19_return_saved := false
+var _b19_return_pos := Vector3.ZERO
+var _b19_return_yaw_deg := 0.0
+var _b19_return_pitch_deg := 0.0
+var _b19_ui_active := false
+var _b19_view_fov := 0.0
 var mode := "exterior"
 var transitioning := false
 var mouse_captured := false
@@ -275,6 +366,12 @@ func _parse_args() -> void:
 					capture_kind = "overview"
 					capture_path_arg = args[i + 1]
 					i += 1
+			"--capture-b19-tour":
+				# QA：直接用 T 参观位姿态/34° 参观镜头出图（不触发淡入淡出与 toast）
+				if i + 1 < args.size():
+					capture_kind = "b19_tour"
+					capture_path_arg = args[i + 1]
+					i += 1
 			"--overview-cam":
 				# --overview-cam cx cy cz tx ty tz fov
 				if i + 7 < args.size():
@@ -304,6 +401,11 @@ func _parse_args() -> void:
 						if maybe_yaw.is_valid_float() and not maybe_yaw.begins_with("--"):
 							qa_cam_args.append(float(maybe_yaw))
 							i += 1
+			"--qa-fov":
+				# QA 取景可选镜头视野（仅自动截图，不改 live_tuning / 正常游玩 FOV）
+				if i + 1 < args.size():
+					qa_fov_arg = float(args[i + 1])
+					i += 1
 			"--selftest":
 				selftest = true
 		i += 1
@@ -339,7 +441,7 @@ func _start_log() -> void:
 	if DisplayServer.get_name() != "headless":
 		win_size = get_window().size
 	print("SANYA_GAME_START name=%s version=%s engine=%s renderer=%s window=%dx%d display=%s pid=%d" % [
-		"三亚中学·体育馆互动原型", "0.1-dev", str(Engine.get_version_info().get("string", "?")),
+		"三亚中学校园互动原型·19号教学楼", "0.2-b19-dev", str(Engine.get_version_info().get("string", "?")),
 		ProjectSettings.get_setting("rendering/renderer/rendering_method", "?"), win_size.x, win_size.y,
 		DisplayServer.get_name(), OS.get_process_id()])
 	print("LIVE_RELOAD READY path=%s watch=%s interval=%.2fs keys=%d" % [
@@ -1343,6 +1445,7 @@ func _build_world() -> void:
 	site_root.name = "SiteRoot"
 	exterior_root.add_child(site_root)
 	_build_site()
+	_build_b19()
 
 	interior_root = Node3D.new()
 	interior_root.name = "InteriorRoot"
@@ -1405,13 +1508,13 @@ func _build_materials() -> void:
 
 func _build_site() -> void:
 	static_colliders.clear()
-	# 1) 校园草地基底（卫星布局世界范围 x∈[-135,75], z∈[-100,100]，基底向外留出远景）
+	# 1) 校园草地基底：西界不变；东扩草坪覆盖 19号楼及东区前广场（可走边界 x≤290），四周留出远景。
 	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(460.0, 420.0)
+	plane.size = Vector2(590.0, 460.0)
 	ground.mesh = plane
 	ground.material_override = mats["ground"]
-	ground.position = Vector3(-30.0, -0.02, 0.0)
+	ground.position = Vector3(35.0, -0.02, 0.0)
 	ground.name = "CampusGround"
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	site_root.add_child(ground)
@@ -1445,6 +1548,178 @@ func _build_site() -> void:
 	_build_goals()
 	_build_trees()
 	_build_buildings()
+
+
+func _b19_transform() -> Transform3D:
+	var basis := Basis(Vector3.UP, deg_to_rad(B19_YAW_DEG))
+	var center := Vector3(B19_WORLD_CENTER_X, 0.0, B19_WORLD_CENTER_Z)
+	return Transform3D(basis, center - basis * Vector3(B19_LOCAL_CENTER_X, 0.0, 0.0))
+
+
+func _build_b19() -> void:
+	b19_pave_fixed = 0
+	b19_led_material = null
+	b19_led_patched = false
+	b19_screen_emission_overrides.clear()
+	b19_led_text_replaced = 0
+	b19_led_labels.clear()
+	b19_rect_blockers.clear()
+	b19_circle_blockers.clear()
+	b19_root = Node3D.new()
+	b19_root.name = "B19Root"
+	b19_root.set_meta("placement", "卫星锚点近似复原，非实测")
+	exterior_root.add_child(b19_root)
+	b19_root.transform = _b19_transform()
+	var packed: PackedScene = load(B19_GLB_PATH) as PackedScene
+	if packed == null:
+		push_error("19号教学楼 GLB 加载失败: %s" % B19_GLB_PATH)
+		return
+	b19_model = packed.instantiate() as Node3D
+	b19_model.name = "B19_Teaching_Building_v0_6_Event"
+	b19_root.add_child(b19_model)
+	_apply_b19_materials(b19_model)
+	_build_b19_led_labels()
+	_build_b19_east_ground()
+	_build_b19_collision()
+	print("B19_READY asset=%s origin=(%.3f,%.3f) yaw_deg=%.1f center=(%.2f,%.2f) pave_materials_fixed=%d led_gradient=%s led_text_redrawn=%d labels=%d" % [
+		B19_GLB_PATH, b19_root.position.x, b19_root.position.z, B19_YAW_DEG,
+		(b19_root.transform * Vector3(B19_LOCAL_CENTER_X, 0.0, 0.0)).x,
+		(b19_root.transform * Vector3(B19_LOCAL_CENTER_X, 0.0, 0.0)).z, b19_pave_fixed, str(b19_led_patched), b19_led_text_replaced, b19_led_labels.size()])
+
+
+func _apply_b19_materials(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if String(mi.name) in B19_LED_TEXT_REPLACED:
+			mi.visible = false
+			b19_led_text_replaced += 1
+			return
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s) as StandardMaterial3D
+				if mat == null:
+					continue
+				var key := String(mat.resource_name)
+				if B19_PAVE_PALETTE.has(key):
+					# duplicate 只改本实例，保留导入的其余建筑材质与发光/双面设置。
+					var restored := mat.duplicate() as StandardMaterial3D
+					restored.albedo_color = Color.html(str(B19_PAVE_PALETTE[key]))
+					restored.roughness = 0.74
+					restored.metallic = 0.0
+					mi.set_surface_override_material(s, restored)
+					b19_pave_fixed += 1
+				elif key == "M19_Screen_Event_RedGold":
+					if b19_led_material == null:
+						var led_shader := Shader.new()
+						led_shader.code = B19_LED_SHADER_CODE
+						b19_led_material = ShaderMaterial.new()
+						b19_led_material.shader = led_shader
+					mi.set_surface_override_material(s, b19_led_material)
+					b19_led_patched = true
+				elif B19_SCREEN_EMISSION_SCALE.has(key):
+					if not b19_screen_emission_overrides.has(key):
+						var tuned := mat.duplicate() as StandardMaterial3D
+						tuned.emission_energy_multiplier = float(B19_SCREEN_EMISSION_SCALE[key])
+						b19_screen_emission_overrides[key] = tuned
+					mi.set_surface_override_material(s, b19_screen_emission_overrides[key] as Material)
+	for child in node.get_children():
+		_apply_b19_materials(child)
+
+
+func _make_b19_screen_label(text: String, local_pos: Vector3, target_width: float, color: Color, node_name: String) -> Label3D:
+	var lbl := Label3D.new()
+	lbl.name = node_name
+	var raster_px := 128
+	var measured: float = ui_font_bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, raster_px).x
+	lbl.text = text
+	lbl.font = ui_font_bold
+	lbl.font_size = raster_px
+	lbl.pixel_size = target_width / maxf(measured, 1.0)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.modulate = color
+	lbl.outline_size = 0
+	lbl.shaded = false
+	lbl.double_sided = false
+	lbl.position = local_pos
+	lbl.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	b19_root.add_child(lbl)
+	b19_led_labels.append(lbl)
+	return lbl
+
+
+func _build_b19_led_labels() -> void:
+	var year := _make_b19_screen_label(B19_LED_YEAR_TEXT, B19_LED_YEAR_POS, B19_LED_YEAR_WIDTH, Color("#fff5da"), "B19_LED_YearBadgeText")
+	var subtitle := _make_b19_screen_label(B19_LED_SUBTITLE_TEXT, B19_LED_SUBTITLE_POS, B19_LED_SUBTITLE_WIDTH, Color("#fff3d4"), "B19_LED_SubtitleText")
+	print("B19_LED_LABELS year='%s' width=%.2f px_size=%.6f subtitle='%s' width=%.2f px_size=%.6f" % [
+		year.text, B19_LED_YEAR_WIDTH, year.pixel_size, subtitle.text, B19_LED_SUBTITLE_WIDTH, subtitle.pixel_size])
+
+
+func _build_b19_east_ground() -> void:
+	# 东区地基：沿用现有操场的暖灰铺装与分缝材质；不新增远景楼/水面，保留大草坪自然过渡。
+	b19_site_root = Node3D.new()
+	b19_site_root.name = "B19EastGround"
+	site_root.add_child(b19_site_root)
+	b19_site_root.transform = b19_root.transform
+	var seam: Material = mats["paving_seam"]
+	var walk_w := B19_PROMENADE_HALF_W * 2.0
+	var walk_len := B19_PROMENADE_X1 - B19_PROMENADE_X0
+	var walk_cx := (B19_PROMENADE_X0 + B19_PROMENADE_X1) * 0.5
+	_add_box(b19_site_root, Vector3(walk_len, 0.070, walk_w), Vector3(walk_cx, -0.012, B19_PROMENADE_Z), mats["paving"], "B19ApproachWalk", false)
+	for side in [-1.0, 1.0]:
+		_add_box(b19_site_root, Vector3(walk_len, 0.012, 0.10), Vector3(walk_cx, 0.025, B19_PROMENADE_Z + float(side) * (B19_PROMENADE_HALF_W - 0.10)), seam, "B19WalkBorder", false)
+	var joint_x := B19_PROMENADE_X0 + 6.0
+	while joint_x < B19_PROMENADE_X1 - 0.3:
+		_add_box(b19_site_root, Vector3(0.08, 0.012, walk_w - 0.24), Vector3(joint_x, 0.025, B19_PROMENADE_Z), seam, "B19WalkJoint", false)
+		joint_x += 6.0
+
+	# 东入口前广场：位于 U 形开口外，T 参观位脚下即此铺地；网格分缝与体育馆前广场同风格。
+	var fc_len := B19_FORECOURT_X1 - B19_FORECOURT_X0
+	var fc_w := B19_FORECOURT_Z1 - B19_FORECOURT_Z0
+	var fc_cx := (B19_FORECOURT_X0 + B19_FORECOURT_X1) * 0.5
+	var fc_cz := (B19_FORECOURT_Z0 + B19_FORECOURT_Z1) * 0.5
+	_add_box(b19_site_root, Vector3(fc_len, 0.070, fc_w), Vector3(fc_cx, -0.012, fc_cz), mats["paving"], "B19EntranceForecourt", false)
+	var edge := 0.14
+	for side in [-1.0, 1.0]:
+		_add_box(b19_site_root, Vector3(fc_len - 0.24, 0.012, edge), Vector3(fc_cx, 0.025, fc_cz + float(side) * (fc_w * 0.5 - 0.20)), seam, "B19ForecourtBorderX", false)
+		_add_box(b19_site_root, Vector3(edge, 0.012, fc_w - 0.24), Vector3(fc_cx + float(side) * (fc_len * 0.5 - 0.20), 0.025, fc_cz), seam, "B19ForecourtBorderZ", false)
+	joint_x = B19_FORECOURT_X0 + 4.2
+	while joint_x < B19_FORECOURT_X1 - 0.5:
+		_add_box(b19_site_root, Vector3(0.10, 0.012, fc_w - 0.56), Vector3(joint_x, 0.025, fc_cz), seam, "B19ForecourtJointX", false)
+		joint_x += 4.2
+	var joint_z := B19_FORECOURT_Z0 + 3.15
+	while joint_z < B19_FORECOURT_Z1 - 0.5:
+		_add_box(b19_site_root, Vector3(fc_len - 0.56, 0.012, 0.10), Vector3(fc_cx, 0.025, joint_z), seam, "B19ForecourtJointZ", false)
+		joint_z += 4.5
+
+
+func _add_b19_rect(min_x: float, max_x: float, min_z: float, max_z: float) -> void:
+	b19_rect_blockers.append(Rect2(min_x, min_z, max_x - min_x, max_z - min_z))
+
+
+func _build_b19_collision() -> void:
+	# 简化静态代理（本地 X/Z，单位米）：只取地面层永久几何；EVENT 横幅/文字薄片、上层栏杆和屋顶不参与碰撞。
+	# 北翼一楼为封闭围护（含外立面柱列带），四角楼梯间/塔体为实心，屏幕只挡 Frame/Cabinet/Stand/LED 硬件包围盒。
+	_add_b19_rect(0.0, 47.50, -27.35, -16.05)       # 北翼封闭一楼整块，禁止穿入未建教室
+	_add_b19_rect(-6.0, 0.05, -27.02, -22.48)       # 西北楼梯间塔体
+	_add_b19_rect(-6.0, 0.05, 22.48, 27.02)         # 西南楼梯间塔体
+	_add_b19_rect(42.98, 47.80, -27.07, -22.48)     # 东北塔体
+	_add_b19_rect(42.98, 47.80, 22.48, 27.07)       # 东南塔体
+	_add_b19_rect(47.32, 47.58, -22.50, -13.69)     # 东端北侧塔—柱间一楼墙
+	_add_b19_rect(6.16, 7.13, -4.18, 4.18)          # 西翼 LED 大屏硬件（屏体+机柜+底座）
+	# 中庭柱列（永久几何 B19_Court_Columns 的地面 30 根，圆形代理取半柱宽约 0.32m）
+	var court_row_z := [-13.70, -10.80, -5.40, 0.0, 5.40, 10.80, 13.70]
+	for z in court_row_z:
+		b19_circle_blockers.append(Vector3(0.32, float(z), 0.32))
+	for z in [-10.80, -5.40, 0.0, 5.40, 10.80]:
+		b19_circle_blockers.append(Vector3(5.70, float(z), 0.32))
+	for x in [8.90, 13.73, 18.55, 23.38, 28.20, 33.03, 37.85, 42.68, 47.50]:
+		b19_circle_blockers.append(Vector3(float(x), 14.0, 0.32))
+		b19_circle_blockers.append(Vector3(float(x), -14.0, 0.32))
+	# 南翼一层架空：仅外檐 9 根落地柱（B19_Ground_OuterCols + 0.76m 见方柱础），柱间及中庭可自由穿行。
+	for x in [0.42, 4.10, 8.00, 13.95, 19.90, 25.85, 31.80, 37.70, 42.62]:
+		b19_circle_blockers.append(Vector3(float(x), 26.95, 0.39))
+	print("B19_COLLISION rects=%d circles=%d player_radius=%.2f" % [b19_rect_blockers.size(), b19_circle_blockers.size(), B19_PLAYER_RADIUS])
 
 
 func _build_track() -> void:
@@ -1652,14 +1927,14 @@ func _build_trees() -> void:
 		else:
 			_add_round_tree(tree_root, float(x) + jx2, 104.5 + jz2, 1.05 + 0.1 * float(k % 3), false, k)
 		k += 1
-	# 东侧树带（x 82.5 左右，在边界 x=75 之外）
+	# 东侧行道树（x 82.5 左右）：东扩后进入可走范围，保留为步道旁的列植并给树干加圆形碰撞；步道从株距间穿过。
 	for z in range(-92, 94, 13):
 		var jx3 := float((k * 3) % 5 - 2)
 		var jz3 := float((k * 5) % 5 - 2)
 		if k % 3 == 0:
-			_add_palm_tree(tree_root, 82.5 + jx3, float(z) + jz3, 1.1, false)
+			_add_palm_tree(tree_root, 82.5 + jx3, float(z) + jz3, 1.1, true)
 		else:
-			_add_round_tree(tree_root, 82.5 + jx3, float(z) + jz3, 1.18 + 0.08 * float(k % 3), false, k)
+			_add_round_tree(tree_root, 82.5 + jx3, float(z) + jz3, 1.18 + 0.08 * float(k % 3), true, k)
 		k += 1
 	# 西侧树带（体育馆背后，x≈-143，在边界 x=-135 之外）
 	for z in range(-92, 96, 13):
@@ -1757,10 +2032,8 @@ func _build_buildings() -> void:
 		[-52.0, 128.0, 28.0, 14.0, 19.0, 0, "-Z"], [-15.0, 130.0, 30.0, 14.0, 24.0, 3, "-Z"],
 		[23.0, 129.0, 30.0, 14.0, 18.0, 1, "-Z"], [60.0, 130.0, 28.0, 14.0, 21.0, 2, "-Z"],
 		[97.0, 128.0, 30.0, 14.0, 17.0, 0, "-Z"],
-		# 东侧（面西 -X），在 x≈+82.5 树带之外
-		[116.0, -82.0, 14.0, 28.0, 19.0, 0, "-X"], [116.0, -48.0, 14.0, 30.0, 23.0, 2, "-X"],
-		[116.0, -14.0, 14.0, 30.0, 17.0, 1, "-X"], [116.0, 20.0, 14.0, 30.0, 22.0, 3, "-X"],
-		[116.0, 54.0, 14.0, 28.0, 20.0, 0, "-X"], [116.0, 86.0, 14.0, 28.0, 18.0, 1, "-X"],
+	# 东侧原 6 栋纯背景占位楼不再生成：东区现由真实 19号教学楼 GLB + 步道/前广场取代，
+	# 否则会横挡在步道上并与东扩后的真实建筑重复（仅移除东排占位，北/南/西背景保持不变）。
 		# 西侧（体育馆背后远处，面东 +X），在 x≈-143 树带与主馆之后
 		[-182.0, -82.0, 14.0, 28.0, 20.0, 1, "+X"], [-185.0, -52.0, 14.0, 30.0, 17.0, 0, "+X"],
 		[-182.0, -20.0, 14.0, 30.0, 23.0, 1, "+X"], [-185.0, 12.0, 14.0, 30.0, 19.0, 2, "+X"],
@@ -1975,6 +2248,30 @@ func _set_start_pose(which_mode: String) -> void:
 		_set_player_pose(EXTERIOR_START_POS, yaw_deg, EXTERIOR_START_PITCH_DEG)
 
 
+func _b19_visit_pose() -> Dictionary:
+	var base: Vector3 = b19_root.transform * Vector3(B19_VISIT_LOCAL.x, 0.0, B19_VISIT_LOCAL.z)
+	var target: Vector3 = b19_root.transform * B19_LOOK_LOCAL
+	var eye: float = float(tuning.player.eye_height) + 0.025
+	var horiz: float = Vector2(target.x - base.x, target.z - base.z).length()
+	return {
+		"pos": Vector3(base.x, 0.0, base.z),
+		"yaw_deg": _yaw_deg_to_target(base, target),
+		"pitch_deg": rad_to_deg(atan2(target.y - eye, horiz)) + B19_PITCH_OFFSET_DEG,
+	}
+
+
+func _set_b19_visit_pose() -> void:
+	var pose := _b19_visit_pose()
+	_set_player_pose(pose.pos, float(pose.yaw_deg), float(pose.pitch_deg))
+
+
+func _player_in_b19_precinct() -> bool:
+	if b19_root == null:
+		return false
+	var local: Vector3 = b19_root.transform.affine_inverse() * player_pos
+	return local.x > -40.0 and local.x < 78.0 and absf(local.z) < 44.0
+
+
 func _set_capture_pose_interior() -> void:
 	var yaw_deg := _yaw_deg_to_target(INTERIOR_CAPTURE_POS, INTERIOR_CAPTURE_TARGET)
 	var d := INTERIOR_CAPTURE_TARGET - INTERIOR_CAPTURE_POS
@@ -1988,6 +2285,8 @@ func _set_capture_pose_interior() -> void:
 
 func _set_mode_immediate(new_mode: String) -> void:
 	mode = new_mode
+	if new_mode != "exterior":
+		_b19_view_fov = 0.0
 	exterior_root.visible = mode == "exterior"
 	interior_root.visible = mode == "interior"
 	env_root.visible = mode == "exterior"
@@ -2001,9 +2300,15 @@ func _refresh_mode_ui() -> void:
 	if mode_label == null:
 		return
 	if mode == "exterior":
-		mode_label.text = "● 外景 · 操场"
-		mode_label.add_theme_color_override("font_color", Color(0.76, 0.93, 0.96))
+		_b19_ui_active = b19_root != null and _player_in_b19_precinct()
+		if _b19_ui_active:
+			mode_label.text = "● 外景 · 19号教学楼"
+			mode_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.68))
+		else:
+			mode_label.text = "● 外景 · 操场"
+			mode_label.add_theme_color_override("font_color", Color(0.76, 0.93, 0.96))
 	else:
+		_b19_ui_active = false
 		mode_label.text = "● 内馆 · 篮球馆"
 		mode_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.65))
 	_refresh_memory_card()
@@ -2061,6 +2366,9 @@ func _input(event: InputEvent) -> void:
 			KEY_E:
 				_try_interact()
 				get_viewport().set_input_as_handled()
+			KEY_T:
+				_toggle_b19_visit()
+				get_viewport().set_input_as_handled()
 			KEY_1:
 				_request_mode("exterior")
 				get_viewport().set_input_as_handled()
@@ -2100,6 +2408,8 @@ func _switch_mode(target: String, via_e: bool) -> void:
 	if transitioning:
 		return
 	transitioning = true
+	_b19_return_saved = false
+	_b19_view_fov = 0.0
 	velocity = Vector3.ZERO
 	# 切换时保持鼠标捕获状态不中断（E 进入/返回后可以继续走动）；遮罩由黑屏淡入淡出承担。
 	_update_crosshair_visibility()
@@ -2127,6 +2437,52 @@ func _switch_mode(target: String, via_e: bool) -> void:
 	_update_ui_visibility()
 	_update_interaction_ui()
 	print("MODE_SWITCH from=%s to=%s via_e=%s player=(%.2f,%.2f,%.2f)" % [previous, target, str(via_e), player_pos.x, player_pos.y, player_pos.z])
+
+
+func _toggle_b19_visit() -> void:
+	if transitioning or b19_root == null:
+		return
+	if mode != "exterior":
+		_show_toast("19号教学楼在中庭外景，请先按 E 或 1 返回外景", false)
+		return
+	transitioning = true
+	velocity = Vector3.ZERO
+	_update_crosshair_visibility()
+	if start_overlay != null:
+		start_overlay.visible = false
+	fade_rect.visible = true
+	fade_rect.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(fade_rect, "modulate:a", 1.0, 0.16)
+	await tw.finished
+	var went_to_b19 := not _b19_return_saved
+	if went_to_b19:
+		# 首次按 T：记住按 T 前的位置与视线；再按一次原位原向返回（不强制送回出生点）。
+		_b19_return_pos = Vector3(player_pos.x, 0.0, player_pos.z)
+		_b19_return_yaw_deg = rad_to_deg(yaw)
+		_b19_return_pitch_deg = rad_to_deg(pitch)
+		_b19_return_saved = true
+		_b19_view_fov = B19_TOUR_FOV
+		_set_b19_visit_pose()
+	else:
+		_set_player_pose(_b19_return_pos, _b19_return_yaw_deg, _b19_return_pitch_deg)
+		_b19_return_saved = false
+		_b19_view_fov = 0.0
+	_refresh_mode_ui()
+	var tw2 := create_tween()
+	tw2.tween_property(fade_rect, "modulate:a", 0.0, 0.22)
+	await tw2.finished
+	fade_rect.visible = false
+	fade_rect.modulate.a = 0.0
+	transitioning = false
+	_update_ui_visibility()
+	_update_camera_transform(0.0)
+	if went_to_b19:
+		_show_toast("已到 19号教学楼参观位 · 东侧中庭入口外（再按 T 返回原处）", false)
+	else:
+		_show_toast("已返回按 T 前的位置与视角", false)
+	print("B19_TOGGLE at_b19=%s pos=(%.2f,%.2f,%.2f) yaw_deg=%.2f pitch_deg=%.2f fov=%.1f saved=%s" % [
+		str(went_to_b19), player_pos.x, player_pos.y, player_pos.z, rad_to_deg(yaw), rad_to_deg(pitch), camera.fov, str(_b19_return_saved)])
 
 
 func _set_pose_outside_door() -> void:
@@ -2174,6 +2530,10 @@ func _process(delta: float) -> void:
 
 	if mode == "exterior":
 		near_entrance = _is_near_entrance()
+		var b19_here := _player_in_b19_precinct()
+		if b19_here != _b19_ui_active:
+			_b19_ui_active = b19_here
+			_refresh_mode_ui()
 	else:
 		near_entrance = false
 	_update_interaction_ui()
@@ -2269,11 +2629,73 @@ func _constrain_position(pos: Vector3) -> Vector3:
 			local.x *= factor
 			local.z *= factor
 		p = xf * Vector3(local.x, 0.0, local.z)
+	# 东区 19号教学楼：永久体块的盒体/圆柱简化代理（本地坐标，移动前先转换再按半径推出）
+	if b19_root != null:
+		p = _constrain_b19(p)
 	# 最后再夹一次边界，避免被体育馆推到校园边界外
 	p.x = clampf(p.x, WORLD_X_MIN, WORLD_X_MAX)
 	p.z = clampf(p.z, WORLD_Z_MIN, WORLD_Z_MAX)
 	p.y = 0.0
 	return p
+
+
+func _push_out_b19_rect(p: Vector2, rect: Rect2, radius: float) -> Vector2:
+	var grown := rect.grow(radius)
+	if p.x <= grown.position.x or p.x >= grown.end.x or p.y <= grown.position.y or p.y >= grown.end.y:
+		return p
+	var dl := p.x - grown.position.x
+	var dr := grown.end.x - p.x
+	var dt := p.y - grown.position.y
+	var db := grown.end.y - p.y
+	var m := minf(minf(dl, dr), minf(dt, db))
+	if m == dl:
+		return Vector2(grown.position.x, p.y)
+	if m == dr:
+		return Vector2(grown.end.x, p.y)
+	if m == dt:
+		return Vector2(p.x, grown.position.y)
+	return Vector2(p.x, grown.end.y)
+
+
+func _constrain_b19(world_pos: Vector3) -> Vector3:
+	var xf := b19_root.transform
+	var local := xf.affine_inverse() * world_pos
+	# 只要不在建筑附近就零开销跳过；坐标仍是模型本地（x 沿开口轴，z 沿两翼）。
+	if local.x < -8.0 or local.x > 51.0 or absf(local.z) > 30.0:
+		return world_pos
+	var p := Vector2(local.x, local.z)
+	# 两步松弛：让紧邻墙角/塔体与柱础的投影稳定，不产生穿插或累积弹飞。
+	for _pass in range(2):
+		for rect in b19_rect_blockers:
+			var r: Rect2 = rect
+			p = _push_out_b19_rect(p, r, B19_PLAYER_RADIUS)
+		for col in b19_circle_blockers:
+			var c: Vector3 = col
+			var center := Vector2(c.x, c.y)
+			var limit: float = c.z + B19_PLAYER_RADIUS
+			var d := p - center
+			var d2 := d.length_squared()
+			if d2 < limit * limit:
+				if d2 < 0.000001:
+					d = Vector2(1.0, 0.0)
+					d2 = 1.0
+				p = center + d * (limit / sqrt(d2))
+	var resolved := xf * Vector3(p.x, 0.0, p.y)
+	resolved.y = 0.0
+	return resolved
+
+
+func _b19_local_clear(local_xz: Vector2) -> bool:
+	for rect in b19_rect_blockers:
+		var r: Rect2 = rect
+		if r.grow(B19_PLAYER_RADIUS).has_point(local_xz):
+			return false
+	for col in b19_circle_blockers:
+		var c: Vector3 = col
+		var limit: float = c.z + B19_PLAYER_RADIUS
+		if local_xz.distance_squared_to(Vector2(c.x, c.y)) < limit * limit:
+			return false
+	return true
 
 
 func _update_camera_transform(delta: float) -> void:
@@ -2297,6 +2719,8 @@ func _update_camera_transform(delta: float) -> void:
 	camera.position = Vector3(bob_x, eye + bob_y + 0.025, 0.0)
 	camera.rotation = Vector3(pitch, 0.0, 0.0)
 	camera.fov = clampf(float(tuning.player.fov), 40.0, 110.0)
+	if _b19_view_fov > 0.0:
+		camera.fov = _b19_view_fov
 	if auto_mode and capture_fov_override > 0.0:
 		camera.fov = capture_fov_override
 
@@ -2647,7 +3071,7 @@ func _build_ui() -> void:
 	title_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_col.add_theme_constant_override("separation", 6)
 	title_panel.add_child(title_col)
-	var kicker := _label("SANYA ZHONGXUE  ·  GYMNASIUM  /  校园记忆原型", 12, Color(0.98, 0.80, 0.55), true)
+	var kicker := _label("SANYA ZHONGXUE  ·  CAMPUS  /  校园记忆原型", 12, Color(0.98, 0.80, 0.55), true)
 	kicker.add_theme_constant_override("outline_size", 0)
 	title_col.add_child(kicker)
 	title_label = _label(str(tuning.get("title", "")), 28, Color(0.97, 0.98, 1.0), true)
@@ -2778,8 +3202,9 @@ func _build_ui() -> void:
 	bottom_col.add_child(controls_row)
 	var controls_panel := _panel(Color(0.045, 0.07, 0.10, 0.66), Color(1.0, 1.0, 1.0, 0.10), 12, 16, 8)
 	controls_row.add_child(controls_panel)
-	var controls_text := "WASD 移动  ·  鼠标 环视  ·  Shift 奔跑  ·  E 互动  ·  Tab 回忆卡  ·  F12 截图  ·  F5 重载  ·  1/2 场景  ·  P 暂停时间  ·  [ ] 调时 ±15 分  ·  F9 隐藏HUD  ·  Esc 释放鼠标"
-	controls_panel.add_child(_label(controls_text, 13, Color(0.86, 0.91, 0.96)))
+	var controls_text := "WASD 移动  ·  鼠标 环视  ·  Shift 奔跑  ·  E 互动  ·  T 19号楼/操场  ·  Tab 回忆卡  ·  F12 截图  ·  F5 重载  ·  1/2 场景  ·  P 暂停时间  ·  [ ] 调时 ±15 分  ·  F9 隐藏HUD  ·  Esc 释放鼠标"
+	controls_label = _label(controls_text, 13, Color(0.86, 0.91, 0.96))
+	controls_panel.add_child(controls_label)
 	controls_row.add_child(_spacer(true, false))
 
 	# 准星
@@ -2833,13 +3258,13 @@ func _build_ui() -> void:
 	sc_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	sc_col.add_theme_constant_override("separation", 10)
 	start_card.add_child(sc_col)
-	var sc_kicker := _label("SANYA ZHONGXUE  ·  GYMNASIUM  /  DEV PROTOTYPE", 12, Color(0.98, 0.80, 0.55), true)
+	var sc_kicker := _label("SANYA ZHONGXUE  ·  CAMPUS  /  DEV PROTOTYPE", 12, Color(0.98, 0.80, 0.55), true)
 	sc_kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sc_col.add_child(sc_kicker)
 	var sc_title := _label("点击开始 / 继续", 36, Color(0.98, 0.985, 1.0), true)
 	sc_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sc_col.add_child(sc_title)
-	var sc_hint := _label("鼠标环视  ·  WASD 行走  ·  Shift 奔跑  ·  E 互动  ·  Tab 回忆卡", 16, Color(0.82, 0.89, 0.96))
+	var sc_hint := _label("鼠标环视  ·  WASD 行走  ·  Shift 奔跑  ·  E 互动  ·  T 19号楼/操场  ·  Tab 回忆卡", 16, Color(0.82, 0.89, 0.96))
 	sc_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sc_col.add_child(sc_hint)
 	var sc_hint2 := _label("正在开发中：改 live_tuning.json，画面即时生效；按 F12，把此刻的截图发给我。", 14, Color(0.98, 0.84, 0.63))
@@ -2984,7 +3409,12 @@ func _save_viewport_png(abs_path: String) -> Dictionary:
 func _run_auto_capture() -> void:
 	if capture_abs == "":
 		capture_abs = ProjectSettings.globalize_path("res://debug_capture/qa_capture.png")
-	if capture_kind == "interior":
+	if capture_kind == "b19_tour":
+		_set_mode_immediate("exterior")
+		_set_b19_visit_pose()
+		_b19_view_fov = B19_TOUR_FOV
+		_refresh_mode_ui()
+	elif capture_kind == "interior":
 		_set_mode_immediate("interior")
 		_set_capture_pose_interior()
 	elif capture_kind == "overview":
@@ -3003,6 +3433,8 @@ func _run_auto_capture() -> void:
 			_set_player_pose(cam_pos, cam_yaw, float(qa_cam_args[2]))
 		else:
 			_set_start_pose("exterior")
+		if qa_fov_arg > 0.0:
+			capture_fov_override = qa_fov_arg
 	# 等天空/阴影/TAA 稳定，并让帧率读数进入稳态
 	await get_tree().create_timer(2.6).timeout
 	for i in range(8):
@@ -3176,6 +3608,100 @@ func _run_selftest() -> void:
 	_st_check("return_exterior_by_E", mode == "exterior" and exterior_root.visible and not interior_root.visible and d_out > 2.0 and d_out < 6.0, "mode=%s outside_door_dist=%.2f yaw=%.1f" % [mode, d_out, rad_to_deg(yaw)])
 	_st_check("exterior_rain_restored_state_continues", rain_mesh.visible == rain_ext_before and str(atmo.get("weather_label", "")) == label_before_enter and rain_mesh.visible, "rain_restored=%s rain_ext_before=%s weather='%s'" % [str(rain_mesh.visible), str(rain_ext_before), str(atmo.get("weather_label", ""))])
 
+	# 4b) 19号教学楼接入：模型/材质修复、落位朝向、东区铺地连通、简化碰撞、T 参观与返回
+	var b19_mesh_count := 0
+	var b19_tri_check := 0
+	for child in b19_model.get_children():
+		if child is MeshInstance3D:
+			b19_mesh_count += 1
+			var mm := (child as MeshInstance3D).mesh
+			if mm != null:
+				for s in range(mm.get_surface_count()):
+					var arr := mm.surface_get_arrays(s)
+					var idxv = arr[Mesh.ARRAY_INDEX]
+					if idxv != null and (idxv as PackedInt32Array).size() > 0:
+						b19_tri_check += int((idxv as PackedInt32Array).size() / 3)
+					else:
+						b19_tri_check += int((arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
+	var b19_center_world: Vector3 = b19_root.transform * Vector3(B19_LOCAL_CENTER_X, 0.0, 0.0)
+	var b19_axis_x: Vector3 = b19_root.transform.basis.x.normalized()
+	_st_check("b19_model_loaded", b19_mesh_count == 105 and b19_tri_check == 217808, "meshes=%d tris=%d expected=105/217808" % [b19_mesh_count, b19_tri_check])
+	_st_check("b19_placement_center_and_yaw", absf(b19_center_world.x - B19_WORLD_CENTER_X) < 0.01 and absf(b19_center_world.z - B19_WORLD_CENTER_Z) < 0.01 and absf(b19_center_world.y) < 0.001 and absf(B19_YAW_DEG + 11.0) < 0.001 and b19_axis_x.x > 0.98 and b19_axis_x.z > 0.18, "center=(%.2f,%.2f) yaw=%.1f local+X->world(%.3f,%.3f) (east, +south)" % [b19_center_world.x, b19_center_world.z, B19_YAW_DEG, b19_axis_x.x, b19_axis_x.z])
+	_st_check("b19_materials_restored_in_godot", b19_pave_fixed == 7 and b19_led_patched and b19_led_material != null and b19_led_material.shader != null and b19_screen_emission_overrides.has("M19_ScreenEvent_TitleGold"), "pave_fixed=%d led_gradient=%s title_emission_tuned=%s" % [b19_pave_fixed, str(b19_led_patched), str(b19_screen_emission_overrides.has("M19_ScreenEvent_TitleGold"))])
+	var hidden_year := b19_model.find_child("B19_WestScreen_LED_EventYearBadge", true, false) as MeshInstance3D
+	var hidden_sub := b19_model.find_child("B19_WestScreen_LED_EventSubtitle", true, false) as MeshInstance3D
+	_st_check("b19_led_text_redrawn_crisp", b19_led_text_replaced == 2 and hidden_year != null and not hidden_year.visible and hidden_sub != null and not hidden_sub.visible and b19_led_labels.size() == 2 and b19_led_labels[0].text == "2026届" and b19_led_labels[1].text == "三亚中学2026届高三百日冲刺誓师大会" and b19_led_labels[0].is_visible_in_tree() and b19_led_labels[1].is_visible_in_tree(), "hidden_original=%d labels=%d year='%s' subtitle_len=%d" % [b19_led_text_replaced, b19_led_labels.size(), b19_led_labels[0].text, b19_led_labels[1].text.length()])
+	_st_check("b19_east_ground_and_path_built", b19_site_root != null and b19_site_root.get_node_or_null("B19ApproachWalk") != null and b19_site_root.get_node_or_null("B19EntranceForecourt") != null and WORLD_X_MAX >= 290.0, "walk_len=%.1fm forecourt_len=%.1fm world_x_max=%.1f" % [B19_PROMENADE_X1 - B19_PROMENADE_X0, B19_FORECOURT_X1 - B19_FORECOURT_X0, WORLD_X_MAX])
+	var approach_drift := 0.0
+	var approach_samples := 0
+	var sx := B19_PROMENADE_X0 + 0.5
+	while sx < B19_PROMENADE_X1:
+		var wp: Vector3 = b19_root.transform * Vector3(sx, 0.0, B19_PROMENADE_Z)
+		var cp := _constrain_position(wp)
+		approach_drift = maxf(approach_drift, Vector2(cp.x - wp.x, cp.z - wp.z).length())
+		approach_samples += 1
+		sx += 2.0
+	var walk_start_world: Vector3 = b19_root.transform * Vector3(B19_PROMENADE_X0, 0.0, B19_PROMENADE_Z)
+	_st_check("b19_approach_walkable_from_track", approach_drift < 0.001 and approach_samples > 60 and walk_start_world.x < 47.0 and walk_start_world.x > TRACK_R_OUT and walk_start_world.z > -42.0 and walk_start_world.z < 42.0, "samples=%d max_drift=%.4fm start_world=(%.2f,%.2f) track_east=%.2f" % [approach_samples, approach_drift, walk_start_world.x, walk_start_world.z, TRACK_R_OUT])
+
+	var t_pose := _b19_visit_pose()
+	var t_spawn_expected: Vector3 = t_pose.pos
+	var t_spawn_local: Vector3 = b19_root.transform.affine_inverse() * t_spawn_expected
+	var t_spawn_checked := _constrain_position(t_spawn_expected)
+	_st_check("b19_tour_spawn_outside_clear", Vector2(t_spawn_checked.x - t_spawn_expected.x, t_spawn_checked.z - t_spawn_expected.z).length() < 0.001 and t_spawn_local.x - 47.78 >= 8.0 and t_spawn_local.x - 47.78 <= 15.0 and _b19_local_clear(Vector2(t_spawn_local.x, t_spawn_local.z)) and t_spawn_expected.x <= WORLD_X_MAX, "local=(%.2f,%.2f) outside_tower=%.2fm collider_drift=%.4f" % [t_spawn_local.x, t_spawn_local.z, t_spawn_local.x - 47.78, Vector2(t_spawn_checked.x - t_spawn_expected.x, t_spawn_checked.z - t_spawn_expected.z).length()])
+
+	var p_screen_in: Vector3 = b19_root.transform * Vector3(6.70, 0.0, 0.0)
+	var p_screen_out := _constrain_position(p_screen_in)
+	var l_screen: Vector3 = b19_root.transform.affine_inverse() * p_screen_out
+	var p_col_in: Vector3 = b19_root.transform * Vector3(8.90, 0.0, 14.0)
+	var p_col_out := _constrain_position(p_col_in)
+	var l_col: Vector3 = b19_root.transform.affine_inverse() * p_col_out
+	var p_wall_in: Vector3 = b19_root.transform * Vector3(20.0, 0.0, -15.80)
+	var p_wall_out := _constrain_position(p_wall_in)
+	var l_wall: Vector3 = b19_root.transform.affine_inverse() * p_wall_out
+	_st_check("b19_screen_solid_collision", Vector2(l_screen.x, l_screen.z).distance_to(Vector2(6.70, 0.0)) > 0.70 and l_screen.x >= 7.44 and not Rect2(6.16, -4.18, 0.97, 8.36).grow(B19_PLAYER_RADIUS - 0.02).has_point(Vector2(l_screen.x, l_screen.z)), "in_local(x=6.70,z=0) -> resolved_local(x=%.3f,z=%.3f)" % [l_screen.x, l_screen.z])
+	_st_check("b19_column_solid_collision", Vector2(l_col.x, l_col.z).distance_to(Vector2(8.90, 14.0)) >= B19_PLAYER_RADIUS + 0.32 - 0.005, "column center -> dist=%.3f expected>=%.3f" % [Vector2(l_col.x, l_col.z).distance_to(Vector2(8.90, 14.0)), B19_PLAYER_RADIUS + 0.32])
+	_st_check("b19_closed_wing_wall_collision", l_wall.z >= -16.05 + B19_PLAYER_RADIUS - 0.01 and absf(l_wall.z - (-16.05 + B19_PLAYER_RADIUS)) < 0.03, "near wall local z=-15.80 -> resolved z=%.3f (limit %.3f)" % [l_wall.z, -16.05 + B19_PLAYER_RADIUS])
+	var pilotis_waypoints := [Vector2(25.79, 12.0), Vector2(25.79, 17.0), Vector2(28.80, 20.0), Vector2(28.80, 23.0), Vector2(28.80, 29.0), Vector2(28.80, 30.0)]
+	var pilotis_clear := true
+	var pilotis_drift := 0.0
+	for wp2 in pilotis_waypoints:
+		pilotis_clear = pilotis_clear and _b19_local_clear(wp2)
+		var wpw: Vector3 = b19_root.transform * Vector3(wp2.x, 0.0, wp2.y)
+		var wpc := _constrain_position(wpw)
+		pilotis_drift = maxf(pilotis_drift, Vector2(wpc.x - wpw.x, wpc.z - wpw.z).length())
+	_st_check("b19_pilotis_and_east_gate_walkable", pilotis_clear and pilotis_drift < 0.001 and _b19_local_clear(Vector2(49.2, 0.0)) and _b19_local_clear(Vector2(12.0, 4.0)), "waypoints=%d max_drift=%.4f columns=%d rects=%d" % [pilotis_waypoints.size(), pilotis_drift, b19_circle_blockers.size(), b19_rect_blockers.size()])
+
+	# T：真实按键路径 → 淡出 → 参观位/34°镜头 → 再按恢复按前位置、朝向与默认 FOV
+	toast_panel.visible = false
+	live_toast_panel.visible = false
+	_set_start_pose("exterior")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t_from_pos := player_pos
+	var t_from_yaw := rad_to_deg(yaw)
+	var t_from_pitch := rad_to_deg(pitch)
+	var t_from_fov := camera.fov
+	await _inject_key(KEY_T)
+	await get_tree().create_timer(0.65).timeout
+	var t_to_spawn := Vector2(player_pos.x - t_spawn_expected.x, player_pos.z - t_spawn_expected.z).length()
+	var cam_fwd := -camera.global_transform.basis.z
+	var look_vec := ((b19_root.transform * Vector3(6.88, 2.75, 0.0)) - camera.global_position).normalized()
+	_st_check("b19_T_enter_tour_pose_and_fov", _b19_return_saved and mode == "exterior" and mouse_captured and t_to_spawn < 0.02 and absf(camera.fov - B19_TOUR_FOV) < 0.01 and cam_fwd.dot(look_vec) > 0.993 and _b19_ui_active and mode_label.text.contains("19号教学楼") and controls_label.text.contains("T 19号楼/操场") and toast_panel.visible and toast_label.text.contains("19号教学楼"), "pos=(%.2f,%.2f) spawn_err=%.3fm fov=%.1f aim_dot=%.4f label='%s' toast='%s'" % [player_pos.x, player_pos.z, t_to_spawn, camera.fov, cam_fwd.dot(look_vec), mode_label.text, toast_label.text])
+	await get_tree().create_timer(0.20).timeout
+	toast_panel.visible = false
+	live_toast_panel.visible = false
+	var shot_b19 := await _save_viewport_png(ProjectSettings.globalize_path("res://debug_capture/qa_b19_selftest_T.png"))
+	_st_check("b19_T_capture_real_window", shot_b19.ok and int(shot_b19.width) >= 1600 and int(shot_b19.height) >= 900, "path=debug_capture/qa_b19_selftest_T.png %dx%d" % [int(shot_b19.width), int(shot_b19.height)])
+	await _inject_key(KEY_T)
+	await get_tree().create_timer(0.65).timeout
+	var t_back_pos_err := Vector2(player_pos.x - t_from_pos.x, player_pos.z - t_from_pos.z).length()
+	var t_back_yaw_err := absf(rad_to_deg(yaw) - t_from_yaw)
+	var t_back_pitch_err := absf(rad_to_deg(pitch) - t_from_pitch)
+	_st_check("b19_T_return_restores_pose_and_fov", not _b19_return_saved and not _b19_ui_active and t_back_pos_err < 0.01 and t_back_yaw_err < 0.01 and t_back_pitch_err < 0.01 and absf(camera.fov - t_from_fov) < 0.01 and absf(camera.fov - float(base_tuning.player.fov)) < 0.01 and mode_label.text.contains("操场") and toast_panel.visible and toast_label.text.contains("已返回"), "pos_err=%.4f yaw_err=%.4f pitch_err=%.4f fov=%.1f base_fov=%.1f label='%s'" % [t_back_pos_err, t_back_yaw_err, t_back_pitch_err, camera.fov, float(base_tuning.player.fov), mode_label.text])
+	toast_panel.visible = false
+	live_toast_panel.visible = false
+
 	# 5) 回忆卡 Tab 开关
 	_set_start_pose("exterior")
 	await get_tree().create_timer(0.25).timeout
@@ -3319,7 +3845,7 @@ func _run_selftest() -> void:
 		await get_tree().create_timer(0.25).timeout
 		var hour_pre_hot := clock_hour
 		var partial := {
-			"title": "三亚中学 · 体育馆互动原型 v0.1-dev · LIVE",
+			"title": "三亚中学校园互动原型 · 19号教学楼 · LIVE",
 			"exterior": {"gym_x": live_gym_x, "field_stripe_count": 16, "field_green_a": "#3f9a58", "field_green_b": "#286d37"},
 			"lighting": {"sun_energy": 1.25, "sun_azimuth_deg": 68.0, "sun_elevation_deg": 28.0, "sun_color": "#ffd2a0"},
 			"notes": {"exterior_text": "LIVE RELOAD 热加载文案：正在修改参数，无需重启。"},
@@ -3352,7 +3878,7 @@ func _run_selftest() -> void:
 		await get_tree().create_timer(0.95).timeout
 		var ok_restore: bool = live_error == "" and is_equal_approx(float(tuning.lighting.sun_energy), float(base_tuning.lighting.sun_energy)) and str(tuning.title) == old_title and is_equal_approx(float(tuning.exterior.gym_x), base_gym_x) and memory_note_label.text == str(tuning.notes.exterior_text) and stripe_nodes.size() == int(tuning.exterior.field_stripe_count) and bool(tuning.time.enabled)
 		_st_check("hot_reload_restore", ok_restore, "cfg_sun=%.2f gym_x=%.2f title_restored=%s stripes=%d time_enabled=%s" % [float(tuning.lighting.sun_energy), float(tuning.exterior.gym_x), str(str(tuning.title) == old_title), stripe_nodes.size(), str(bool(tuning.time.enabled))])
-		# 恢复后回到 P01 起始位，并等 LIVE RELOAD 提示约 2.4s 自动消失，再给 F12 截图一个干净画面
+		# 恢复后回到默认外景起始位，并等 LIVE RELOAD 提示约 2.4s 自动消失，再给 F12 截图一个干净画面
 		_set_start_pose("exterior")
 		await get_tree().create_timer(2.65).timeout
 		_st_check("live_toast_auto_hide", not live_toast_panel.visible, "toast_visible=%s after=2.65s" % str(live_toast_panel.visible))
