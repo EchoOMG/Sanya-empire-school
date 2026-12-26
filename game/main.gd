@@ -16,24 +16,30 @@ const DEFAULT_GYM_Z := 13.5
 const DEFAULT_GYM_YAW_DEG := -6.4
 const GYM_COLLISION_A := 21.85
 const GYM_COLLISION_B := 28.45
-# 卫星实测重排（世界原点 = 田径场/操场中心；+X 东，-Z 北，+Z 南）：
-#   跑道外轮廓约 117.7m(东西) × 167m(南北)，长轴南北；内圈 6 道、半径 52.37m，直道半长 24.65m。
-#   草皮 78.4m(东西) × 105m(南北)，中心 (+4.3, +0.7)（比跑道中心略偏东、偏南）。
-#   体育馆中心 (-94.4, +13.5)：在操场西侧外、略偏南；其北端向东偏 6.4°（Godot yaw=-6.4°）。
-#   蓝色室外篮球场 3 列×2 排共 6 片，位于体育馆北侧/东北侧（x≈-116…-74, z≈-72.5…-17）。
-const TRACK_R_IN := 52.37
-const TRACK_R_OUT := 58.85
-const TRACK_LANE_W := 1.08
-const TRACK_LANES := 6
-const TRACK_HALF_STRAIGHT := 24.65
-const TURF_CENTER_X := 4.3
-const TURF_CENTER_Z := 0.7
-const TURF_WIDTH_X := 78.4
-const TURF_LENGTH_Z := 105.0
-const PITCH_CENTER_X := 4.3
-const PITCH_CENTER_Z := 0.7
+# 世界原点 = 田径场/标准 400m 跑道中心；+X 东，-Z 北，+Z 南（长轴沿 Z 南北）：
+#   标准 400m 合成跑道（世界田联口径）：8 道、道宽 1.22m；内沿半径 R_in=36.50m、直道段长 L=84.39m（半直道 42.195m）。
+#   第 1 道实跑线距内沿 0.30m：周长 = 2×84.39 + 2π×(36.50+0.30) = 168.78 + 231.221 ≈ 400.00m。
+#   外沿半径 R_out = 36.50 + 8×1.22 = 46.26m；外轮廓东西 2×46.26 = 92.52m，南北 84.39 + 2×46.26 = 176.91m。
+#   内沿围合内场：x∈[-36.5,36.5]（宽 73m）、z∈[-78.695,78.695]（长 157.39m）；中间铺 68m×105m 标准足球场
+#   （中心 (0,0)，x∈[-34,34]、z∈[-52.5,52.5]），四角仍在 R_in=36.5m 内弧内，白线/球门/点球点全部按 68×105 重算。
+#   体育馆仍在西侧外略偏南：中心 (-94.4,+13.5)、北端东偏 6.4°（Godot yaw=-6.4°）；
+#   蓝色室外篮球场仍在馆北侧/东北侧（3 列×2 排，x∈[-116.2,-73.8]、z∈[-72.5,-17.0]）；入口/碰撞/边界保持。
+const TRACK_R_IN := 36.50
+const TRACK_LANES := 8
+const TRACK_LANE_W := 1.22
+const TRACK_R_OUT := 46.26            # = TRACK_R_IN + TRACK_LANES * TRACK_LANE_W
+const TRACK_STRAIGHT_LEN := 84.39
+const TRACK_HALF_STRAIGHT := 42.195   # = TRACK_STRAIGHT_LEN * 0.5
+const TRACK_RUNLINE_OFFSET := 0.30    # 第 1 道实跑线距内沿 0.30m
+const TRACK_LINE_WIDTH := 0.10        # 9 条白色边线/分道线，每道边界一条
+const TRACK_LINE_COUNT := 9           # 内沿线 + 7 条分道线 + 外沿线（= TRACK_LANES+1）
+const PITCH_CENTER_X := 0.0
+const PITCH_CENTER_Z := 0.0
+const PITCH_WIDTH_X := 68.0           # 标准足球场宽 68m
+const PITCH_LENGTH_Z := 105.0         # 标准足球场长 105m（南北）
 const PITCH_HALF_W := 34.0
-const PITCH_HALF_L := 50.0
+const PITCH_HALF_L := 52.5
+const INFIELD_APRON_Y := 0.026        # 内场缓冲草皮（D 区）平面
 const BLUE_COURT_COLS := [-109.6, -95.0, -80.4]
 const BLUE_COURT_ROWS := [-30.0, -59.5]
 const BLUE_COURT_W := 13.2
@@ -70,7 +76,7 @@ const WETNESS_RATE := 0.6           # 湿润度每秒趋近目标的速度
 const ATMO_APPLY_INTERVAL := 0.05   # 环境/灯光/材质约 20Hz 应用；时钟逐帧推进
 const HUD_CLOCK_INTERVAL_MS := 250
 const RAIN_STREAK_COUNT := 1600
-const WET_KEYS := ["field_a", "field_b", "track_red", "line_white", "court_blue", "paving", "paving_seam", "ground"]
+const WET_KEYS := ["field_a", "field_b", "infield_green", "track_red", "line_white", "court_blue", "paving", "paving_seam", "ground"]
 
 # ---- 运行状态 ----
 var tuning: Dictionary = {}
@@ -155,6 +161,8 @@ var unit_sphere_mesh: SphereMesh
 var round_trunk_mesh: CylinderMesh
 var palm_trunk_mesh: CylinderMesh
 var goal_root: Node3D
+var track_lane_line_count := 0
+var track_lane_label_count := 0
 
 # ---- 玩家 ----
 var player: Node3D
@@ -599,6 +607,11 @@ func _wrap_hour(h: float) -> float:
 	return fposmod(h, 24.0)
 
 
+func _track_400m_length() -> float:
+	# 第 1 道实跑线（距内沿 0.30m）一圈长度：2×直道段长 + 2π×(R_in+0.30)
+	return 2.0 * TRACK_STRAIGHT_LEN + 2.0 * PI * (TRACK_R_IN + TRACK_RUNLINE_OFFSET)
+
+
 func _fmt_hhmm(h: float) -> String:
 	var mins: int = int(floor(_wrap_hour(h) * 60.0 + 0.0001)) % 1440
 	return "%02d:%02d" % [int(mins / 60), mins % 60]
@@ -782,7 +795,7 @@ func _compute_atmosphere(hour: float, wstate: Dictionary) -> Dictionary:
 
 func _wet_target_color(base: Color, key: String) -> Color:
 	# 湿润后更暗、略偏冷、饱和感更强；草地稍轻、硬地更明显
-	if key == "field_a" or key == "field_b" or key == "ground":
+	if key == "field_a" or key == "field_b" or key == "ground" or key == "infield_green":
 		var lum: float = base.get_luminance()
 		return Color(base.r * 0.62, base.g * 0.68, base.b * 0.70).lerp(Color(lum * 0.50, lum * 0.66, lum * 0.58), 0.18)
 	if key == "track_red":
@@ -800,7 +813,7 @@ func _apply_wet_materials() -> void:
 			continue
 		var m: StandardMaterial3D = mats[key]
 		var base: Color = mat_base_colors[key]
-		var grass: bool = key == "field_a" or key == "field_b" or key == "ground"
+		var grass: bool = key == "field_a" or key == "field_b" or key == "ground" or key == "infield_green"
 		var strength: float = clampf(wetness, 0.0, 1.0) * (0.78 if grass else 0.96)
 		m.albedo_color = base.lerp(_wet_target_color(base, key), strength)
 		var r0: float = float(mat_base_roughness.get(key, m.roughness))
@@ -1360,6 +1373,7 @@ func _build_materials() -> void:
 	mats.clear()
 	mats["field_a"] = _make_material("草皮_亮条纹", "#5aa251", 0.94)
 	mats["field_b"] = _make_material("草皮_暗条纹", "#448a45", 0.94)
+	mats["infield_green"] = _make_material("内场草皮_缓冲绿", "#478d49", 0.94, 0.0, true)
 	mats["track_red"] = _make_material("塑胶跑道_砖红", "#bd5845", 0.86, 0.0, true)
 	mats["line_white"] = _make_material("场地白线", "#f6f3e8", 0.78, 0.0, true)
 	mats["court_blue"] = _make_material("室外篮球场_蓝", "#3f80b0", 0.82)
@@ -1402,23 +1416,26 @@ func _build_site() -> void:
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	site_root.add_child(ground)
 
-	# 2) 体育馆前广场/集散铺装：环绕体育馆并延伸到跑道西侧外（东缘 -61.5，不压跑道外沿 -58.85）
+	# 2) 体育馆前广场/集散铺装：西起馆西侧，东延到标准 400m 跑道西外沿之外（东缘 -48.5，跑道外沿最西 -46.26，留 2.24m 草坪）
 	#    z 从 -16 到 47：北缘让开北侧蓝色篮球场（最南排到 z=-17），避免共面/打架。
-	_add_box(site_root, Vector3(66.5, 0.10, 63.0), Vector3(-94.75, -0.05, 15.5), mats["paving"], "Plaza", false)
+	_add_box(site_root, Vector3(79.5, 0.10, 63.0), Vector3(-88.25, -0.05, 15.5), mats["paving"], "Plaza", false)
 	for z in [-8.0, 0.0, 8.0, 16.0, 24.0, 32.0, 40.0]:
-		_add_box(site_root, Vector3(66.5, 0.014, 0.12), Vector3(-94.75, 0.012, z), mats["paving_seam"], "PlazaSeamZ", false)
-	for x in [-122.0, -114.0, -106.0, -98.0, -90.0, -82.0, -74.0, -66.0]:
+		_add_box(site_root, Vector3(79.5, 0.014, 0.12), Vector3(-88.25, 0.012, z), mats["paving_seam"], "PlazaSeamZ", false)
+	for x in [-120.0, -112.0, -104.0, -96.0, -88.0, -80.0, -72.0, -64.0, -56.0]:
 		_add_box(site_root, Vector3(0.12, 0.014, 63.0), Vector3(x, 0.012, 15.5), mats["paving_seam"], "PlazaSeamX", false)
 
-	# 3) 南北向田径跑道主体 + 分道线
+	# 3) 标准 400m·8 道田径跑道主体 + 9 条白色线 + 分道数字
 	_build_track()
 
-	# 4) 草皮条纹容器（由 apply_tuning 按 field_stripe_count 原地重建）
+	# 4) 内场缓冲草皮（贴合内沿围合形状，不压跑道；上面再放 68×105m 条纹足球场）
+	_build_infield_apron()
+
+	# 5) 草皮条纹容器（由 apply_tuning 按 field_stripe_count 原地重建；只铺 68×105m 足球场）
 	stripes_root = Node3D.new()
 	stripes_root.name = "FieldStripes"
 	site_root.add_child(stripes_root)
 
-	# 5) 足球场白线（南北长轴）
+	# 6) 足球场白线（68×105m 标准足球场，南北长轴，居中）
 	_build_field_markings()
 
 	# 6) 体育馆北侧/东北侧室外蓝色篮球场（3 列 × 2 排）
@@ -1431,7 +1448,8 @@ func _build_site() -> void:
 
 
 func _build_track() -> void:
-	# 长轴沿 Z（南北）：东、西两条直道 + 北端/南端半圆弯道。
+	# 标准 400m、8 道、道宽 1.22m；长轴沿 Z（南北）：东/西两条直道 + 北/南两个半圆弯道。
+	# 几何：直道 z∈[-42.195,+42.195]；北弯圆心 (0,-42.195)、南弯圆心 (0,+42.195)；内沿半径 36.50m、外沿 46.26m。
 	var s := TRACK_HALF_STRAIGHT
 	var r_in := TRACK_R_IN
 	var r_out := TRACK_R_OUT
@@ -1442,30 +1460,73 @@ func _build_track() -> void:
 	# 西直道 (x: -r_out→-r_in)
 	_quad(tris, Vector2(-r_out, -s), Vector2(-r_in, -s), Vector2(-r_in, s), Vector2(-r_out, s), y)
 	# 北端半圆（圆心 (0,-s)，西→北→东）
-	_add_arc_quads(tris, 0.0, -s, r_in, r_out, PI, TAU, y, 96)
+	_add_arc_quads(tris, 0.0, -s, r_in, r_out, PI, TAU, y, 128)
 	# 南端半圆（圆心 (0,+s)，东→南→西）
-	_add_arc_quads(tris, 0.0, s, r_in, r_out, 0.0, PI, y, 96)
+	_add_arc_quads(tris, 0.0, s, r_in, r_out, 0.0, PI, y, 128)
 	_add_tris_mesh(site_root, tris, mats["track_red"], "RunningTrack")
 
-	# 白色分道线：6 道画 5 条较粗边界线（内沿/3 条分界/外沿），远景更干净
+	# 9 条白色线：内沿线 + 第 1–7 道分道线 + 外沿线（每道边界一条；线宽 0.10m）
 	var lane_tris: Array = []
 	var ly := 0.068
-	for i in range(5):
-		var r: float = r_in + float(i) * (r_out - r_in) / 4.0
-		var ri := r - 0.065
-		var ro := r + 0.065
+	var hw := TRACK_LINE_WIDTH * 0.5
+	track_lane_line_count = 0
+	for i in range(TRACK_LANES + 1):
+		var r: float = r_in + float(i) * TRACK_LANE_W
+		var ri := r - hw
+		var ro := r + hw
 		_quad(lane_tris, Vector2(ri, -s), Vector2(ro, -s), Vector2(ro, s), Vector2(ri, s), ly)
 		_quad(lane_tris, Vector2(-ro, -s), Vector2(-ri, -s), Vector2(-ri, s), Vector2(-ro, s), ly)
-		_add_arc_quads(lane_tris, 0.0, -s, ri, ro, PI, TAU, ly, 88)
-		_add_arc_quads(lane_tris, 0.0, s, ri, ro, 0.0, PI, ly, 88)
+		_add_arc_quads(lane_tris, 0.0, -s, ri, ro, PI, TAU, ly, 120)
+		_add_arc_quads(lane_tris, 0.0, s, ri, ro, 0.0, PI, ly, 120)
+		track_lane_line_count += 1
 	_add_tris_mesh(site_root, lane_tris, mats["line_white"], "TrackLaneLines")
+	_build_track_lane_labels()
+
+
+func _build_track_lane_labels() -> void:
+	# 东直道南段平放 1–8 道白色数字标记（辅助从内到外数清 8 道；俯视/东侧看台方向最明显）。
+	var labels_root := Node3D.new()
+	labels_root.name = "TrackLaneNumbers"
+	site_root.add_child(labels_root)
+	track_lane_label_count = 0
+	for i in range(TRACK_LANES):
+		var lane_no: int = i + 1
+		var x: float = TRACK_R_IN + (float(i) + 0.5) * TRACK_LANE_W
+		var lbl := Label3D.new()
+		lbl.name = "LaneNumber_%d" % lane_no
+		lbl.text = str(lane_no)
+		lbl.font = ui_font_bold
+		lbl.font_size = 64
+		lbl.pixel_size = 0.019
+		lbl.modulate = Color.html("#fbf5e6")
+		lbl.outline_size = 8
+		lbl.outline_modulate = Color(0.25, 0.09, 0.06, 0.6)
+		lbl.shaded = false
+		lbl.double_sided = true
+		lbl.position = Vector3(x, 0.078, 28.0)
+		lbl.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		labels_root.add_child(lbl)
+		track_lane_label_count += 1
+
+
+func _build_infield_apron() -> void:
+	# 标准 400m 内沿围合的内场（宽 73m × 总长 157.39m）：73×84.39m 矩形 + 北/南两个半圆（半径 36.5m）。
+	# 只铺在内沿以内，不压跑道（内沿半径 36.5m 与跑道内沿重合）；上面再叠 68×105m 条纹足球场。
+	var r := TRACK_R_IN
+	var s := TRACK_HALF_STRAIGHT
+	var y := INFIELD_APRON_Y
+	var tris: Array = []
+	_quad(tris, Vector2(-r, -s), Vector2(r, -s), Vector2(r, s), Vector2(-r, s), y)
+	_add_arc_quads(tris, 0.0, -s, 0.002, r, PI, TAU, y, 128)
+	_add_arc_quads(tris, 0.0, s, 0.002, r, 0.0, PI, y, 128)
+	_add_tris_mesh(site_root, tris, mats["infield_green"], "InfieldApron")
 
 
 func _build_field_markings() -> void:
 	field_marks_root = Node3D.new()
 	field_marks_root.name = "FieldMarkings"
 	site_root.add_child(field_marks_root)
-	# 足球场（68m 东西宽 × 100m 南北长）中心 (4.3, 0.7)；白线全部在 78.4×105m 草皮内，留出边线缓冲区。
+	# 标准足球场（68m 东西宽 × 105m 南北长）居中于 (0,0)；白线全部在 68×105m 条纹草皮内，四角 (34,52.5) 仍在 R_in=36.5m 内弧内（允许 35.02m）。
 	var cx := PITCH_CENTER_X
 	var cz := PITCH_CENTER_Z
 	var x0 := cx - PITCH_HALF_W
@@ -1814,16 +1875,16 @@ func _rebuild_field_stripes(count: int) -> void:
 		c.queue_free()
 	stripe_nodes.clear()
 	var n: int = clampi(count, 2, 30)
-	# 草皮 78.4m(东西) × 105m(南北)，条纹沿东西方向交替：每条都是南北通长的细长条。
-	var stripe_w: float = TURF_WIDTH_X / float(n) + 0.008
+	# 条纹草皮只铺 68m×105m 标准足球场（居中 (0,0)）：沿东西方向交替，每条南北通长；完全不压跑道/内场缓冲草皮。
+	var stripe_w: float = PITCH_WIDTH_X / float(n) + 0.008
 	for i in range(n):
-		var x_center: float = (TURF_CENTER_X - TURF_WIDTH_X * 0.5) + (float(i) + 0.5) * (TURF_WIDTH_X / float(n))
+		var x_center: float = (PITCH_CENTER_X - PITCH_HALF_W) + (float(i) + 0.5) * (PITCH_WIDTH_X / float(n))
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(stripe_w, 0.06, TURF_LENGTH_Z)
+		bm.size = Vector3(stripe_w, 0.030, PITCH_LENGTH_Z)
 		mi.mesh = bm
 		mi.material_override = mats["field_a"] if i % 2 == 0 else mats["field_b"]
-		mi.position = Vector3(x_center, 0.0, TURF_CENTER_Z)
+		mi.position = Vector3(x_center, 0.025, PITCH_CENTER_Z)
 		mi.name = "FieldStripe_%02d" % i
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		stripes_root.add_child(mi)
@@ -2419,6 +2480,9 @@ func _apply_tuning(changed: Array) -> void:
 	# 地面/标线颜色
 	_set_mat_color("field_a", str(tuning.exterior.field_green_a))
 	_set_mat_color("field_b", str(tuning.exterior.field_green_b))
+	# 内场缓冲草皮（D 区）颜色由草皮暗条纹+校园草地自动派生，随 field_green_*/ground_green 热改
+	var apron_col := Color.html(str(tuning.exterior.field_green_b)).lerp(Color.html(str(tuning.exterior.ground_green)), 0.50).lerp(Color.html(str(tuning.exterior.field_green_a)), 0.12)
+	_set_mat_color("infield_green", "#" + apron_col.to_html(false))
 	_set_mat_color("track_red", str(tuning.exterior.track_red))
 	_set_mat_color("line_white", str(tuning.exterior.line_white))
 	_set_mat_color("court_blue", str(tuning.exterior.court_blue))
@@ -3015,6 +3079,19 @@ func _run_selftest() -> void:
 	await get_tree().create_timer(2.6).timeout
 	var win_size := get_window().size
 	print("SELFTEST_FPS engine_fps=%.1f window=%dx%d renderer=%s mouse_mode=%d" % [Engine.get_frames_per_second(), win_size.x, win_size.y, str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "?")), int(Input.mouse_mode)])
+
+	# 0a) 标准 400m·8 道几何断言（世界田联常见合成跑道：R_in=36.50, L=84.39, w=1.22 -> 外沿 46.26, 92.52×176.91）
+	var track_perimeter := _track_400m_length()
+	var infield_corner_dz: float = absf(PITCH_HALF_L) - TRACK_HALF_STRAIGHT
+	var infield_allowed_x: float = sqrt(maxf(0.0, TRACK_R_IN * TRACK_R_IN - infield_corner_dz * infield_corner_dz))
+	_st_check("track_lanes_8", TRACK_LANES == 8, "TRACK_LANES=%d" % TRACK_LANES)
+	_st_check("track_lane_width_1_22", absf(TRACK_LANE_W - 1.22) < 0.0005, "TRACK_LANE_W=%.3f" % TRACK_LANE_W)
+	_st_check("track_inner_radius_36_5", absf(TRACK_R_IN - 36.50) < 0.0005, "TRACK_R_IN=%.3f" % TRACK_R_IN)
+	_st_check("track_straight_84_39", absf(TRACK_STRAIGHT_LEN - 84.39) < 0.0005 and absf(TRACK_HALF_STRAIGHT - 42.195) < 0.0005, "straight_len=%.3f half=%.3f" % [TRACK_STRAIGHT_LEN, TRACK_HALF_STRAIGHT])
+	_st_check("track_perimeter_400m", absf(track_perimeter - 400.0) <= 0.05, "perimeter=%.4fm (2×%.2f + 2π×(%.2f+%.2f))" % [track_perimeter, TRACK_STRAIGHT_LEN, TRACK_R_IN, TRACK_RUNLINE_OFFSET])
+	_st_check("track_outer_envelope", absf(TRACK_R_OUT - 46.26) < 0.0005 and absf(2.0 * TRACK_R_OUT - 92.52) < 0.001 and absf(TRACK_STRAIGHT_LEN + 2.0 * TRACK_R_OUT - 176.91) < 0.001, "R_out=%.2f width=%.2f length=%.2f" % [TRACK_R_OUT, 2.0 * TRACK_R_OUT, TRACK_STRAIGHT_LEN + 2.0 * TRACK_R_OUT])
+	_st_check("track_visible_lines_9", TRACK_LINE_COUNT == 9 and track_lane_line_count == 9 and track_lane_label_count == 8, "line_count_const=%d built_loops=%d lane_labels=%d" % [TRACK_LINE_COUNT, track_lane_line_count, track_lane_label_count])
+	_st_check("pitch_68x105_inside_400m_infield", absf(PITCH_WIDTH_X - 68.0) < 0.001 and absf(PITCH_LENGTH_Z - 105.0) < 0.001 and PITCH_HALF_W < infield_allowed_x - 0.5 and PITCH_HALF_L < TRACK_HALF_STRAIGHT + TRACK_R_IN and stripe_nodes.size() == int(tuning.exterior.field_stripe_count) and EXTERIOR_START_POS.x > -PITCH_HALF_W and EXTERIOR_START_POS.x < PITCH_HALF_W and EXTERIOR_START_POS.z > -PITCH_HALF_L and EXTERIOR_START_POS.z < PITCH_HALF_L, "pitch=%.0fx%.0f corner_allowed_x=%.2f pitch_half_w=%.1f stripes=%d start=(%.1f,%.1f) inside=%s" % [PITCH_WIDTH_X, PITCH_LENGTH_Z, infield_allowed_x, PITCH_HALF_W, stripe_nodes.size(), EXTERIOR_START_POS.x, EXTERIOR_START_POS.z, str(EXTERIOR_START_POS.x > -PITCH_HALF_W and EXTERIOR_START_POS.x < PITCH_HALF_W and EXTERIOR_START_POS.z > -PITCH_HALF_L and EXTERIOR_START_POS.z < PITCH_HALF_L)])
 
 	# 0) 初始时钟自动推进 + HUD 天气时钟行
 	_st_check("clock_auto_running", runtime_override_hour < 0.0 and not clock_paused_runtime and clock_hour > float(base_tuning.time.start_hour) + 0.03 and clock_hour < 16.6, "hour=%.3f hhmm=%s weather=%s" % [clock_hour, _fmt_hhmm(clock_hour), str(atmo.get("weather_label", ""))])
