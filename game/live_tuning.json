@@ -1,0 +1,56 @@
+{
+  "title": "三亚中学 · 体育馆互动原型 v0.1-dev",
+  "subtitle": "操场边的一栋赭红建筑，装着整个放学后的傍晚 · 第一人称可走 · 实时调参开发版",
+  "exterior": {
+    "gym_x": -94.4,
+    "gym_z": 13.5,
+    "gym_yaw_deg": -6.4,
+    "gym_scale_uniform": 1.0,
+    "field_stripe_count": 12,
+    "field_green_a": "#56a552",
+    "field_green_b": "#327a3d",
+    "track_red": "#b44b3b",
+    "line_white": "#f6f3e8",
+    "court_blue": "#3f80b0",
+    "paving_color": "#c3bcae",
+    "ground_green": "#5f9754"
+  },
+  "lighting": {
+    "sun_azimuth_deg": 35.0,
+    "sun_elevation_deg": 39.0,
+    "sun_energy": 0.85,
+    "sun_color": "#fff0d6",
+    "sky_top_color": "#2a72c4",
+    "sky_horizon_color": "#b6dcf4",
+    "ambient_energy": 0.27,
+    "fog_density": 0.0006,
+    "exposure": 0.74
+  },
+  "interior_lighting": {
+    "ambient_energy": 0.3,
+    "fill_energy": 1.05,
+    "fill_color": "#eef3fb",
+    "tone_exposure": 0.82,
+    "lamp_energy": 0.65
+  },
+  "player": {
+    "move_speed": 4.2,
+    "sprint_multiplier": 1.9,
+    "mouse_sensitivity": 0.13,
+    "fov": 50.0,
+    "eye_height": 1.7,
+    "head_bob": 0.45
+  },
+  "interior": {
+    "light_scale": 1.0,
+    "light_color": "#ffe8c8"
+  },
+  "ui": {
+    "show_hud": true,
+    "hud_opacity": 1.0
+  },
+  "notes": {
+    "exterior_text": "赭红色的竖向格栅，把傍晚的阳光切成一条一条。记忆里的体育馆总是这样站在操场西边：跑步的脚步声、运动会广播里的名字，还有放学后迟迟不肯落下的篮球。\n\n这里将放你的照片与回忆……",
+    "interior_text": "推开东侧的门，木地板还留着白天的温度。红色中圈、蓝色场边、头顶的钢桁架和一排排暖白的灯——在这里投进过的球、喊过的加油，都还没有散场。\n\n这里将放你的照片与回忆……"
+  }
+}

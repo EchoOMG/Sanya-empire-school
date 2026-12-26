@@ -1,0 +1,17 @@
+# Godot editor/import cache and generated runtime output
+game/.godot/
+game/debug_capture/
+game/*.tmp
+
+# Blender autosaves / caches
+*.blend1
+*.blend2
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
