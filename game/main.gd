@@ -56,6 +56,22 @@ const INTERIOR_CAPTURE_EYE := 1.95
 const INTERIOR_CAPTURE_FOV := 52.0
 const ENTER_RADIUS := 5.4
 
+# ---- 程序化昼夜 / 天气循环常量 ----
+const SUNRISE_HOUR := 6.25          # 06:15 日出
+const SUNSET_HOUR := 18.583333      # 18:35 日落
+const MAX_SUN_ELEV_DEG := 70.0
+const SUN_AZ_START_DEG := -4.0      # 东偏北少许升起（az: 0=东、90=南、180=西）
+const SUN_AZ_END_DEG := 184.0       # 西偏北少许落下
+const MOON_AZ_DEG := 200.0
+const MOON_ELEV_DEG := 17.0
+const MOON_COLOR_HTML := "#a9c4ff"
+const CLOCK_STEP_HOURS := 0.25      # [ ] 每次 ±15 分钟
+const WETNESS_RATE := 0.6           # 湿润度每秒趋近目标的速度
+const ATMO_APPLY_INTERVAL := 0.05   # 环境/灯光/材质约 20Hz 应用；时钟逐帧推进
+const HUD_CLOCK_INTERVAL_MS := 250
+const RAIN_STREAK_COUNT := 1600
+const WET_KEYS := ["field_a", "field_b", "track_red", "line_white", "court_blue", "paving", "paving_seam", "ground"]
+
 # ---- 运行状态 ----
 var tuning: Dictionary = {}
 var defaults_tuning: Dictionary = {}
@@ -68,6 +84,23 @@ var live_error := ""
 var live_toast_until := 0
 var live_loaded_once := false
 var startup_tuning_error := ""
+
+# ---- 昼夜时钟 / 天气状态 ----
+var clock_hour := 16.0
+var runtime_override_hour := -1.0
+var clock_paused_runtime := false
+var wetness := 0.0
+var _applied_wetness := -1.0
+var atmo: Dictionary = {}
+var weather_state: Dictionary = {}
+var day_curve: Array = []
+var auto_weather_curve: Array = []
+var weather_label_ranges: Array = []
+var weather_period_ranges: Array = []
+var _atmo_accum := 0.0
+var _hud_clock_next_ms := 0
+var _last_clock_text := ""
+var _last_period_text := ""
 
 # ---- CLI ----
 var capture_kind := ""
@@ -107,6 +140,16 @@ var stripes_root: Node3D
 var stripe_nodes: Array = []
 var field_marks_root: Node3D
 var mats: Dictionary = {}
+var mat_base_colors: Dictionary = {}
+var mat_base_roughness: Dictionary = {}
+var rain_root: Node3D
+var rain_mesh: MeshInstance3D
+var rain_mat: ShaderMaterial
+var cloud_mesh: MeshInstance3D
+var cloud_mat: ShaderMaterial
+var lamp_root: Node3D
+var lamp_lights: Array = []
+var lamp_lantern_mat: StandardMaterial3D
 var static_colliders: Array = []
 var unit_sphere_mesh: SphereMesh
 var round_trunk_mesh: CylinderMesh
@@ -145,6 +188,8 @@ var title_label: Label
 var subtitle_label: Label
 var mode_label: Label
 var fps_label: Label
+var clock_label: Label
+var period_label: Label
 var live_status_label: Label
 var live_toast_panel: PanelContainer
 var live_toast_label: Label
@@ -168,11 +213,13 @@ func _ready() -> void:
 	auto_mode = capture_kind != ""
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_make_fonts()
+	_init_atmosphere_data()
 	_build_environment()
 	_build_world()
 	_build_ui()
 	_init_tuning()
 	_setup_player()
+	_build_atmosphere_fx()
 	_apply_tuning(["*"])
 	_set_mode_immediate("exterior")
 	_set_start_pose("exterior")
@@ -267,6 +314,18 @@ func _resolve_path(p: String) -> String:
 	return ProjectSettings.globalize_path("res://" + path)
 
 
+func _atmo_summary() -> String:
+	if atmo.is_empty():
+		return "clock=%.3f hhmm=%s atmo=empty" % [clock_hour, _fmt_hhmm(clock_hour)]
+	return "clock=%.3f hhmm=%s period=%s weather=%s rain=%.2f cloud=%.2f overcast=%.2f sun_source=%s light_energy=%.3f sky_top=%s sky_horizon=%s night=%.2f lamp=%.2f wet=%.2f override=%.2f paused=%s" % [
+		clock_hour, _fmt_hhmm(clock_hour), str(atmo.get("period", "")), str(atmo.get("weather_label", "")),
+		float(atmo.get("rain", 0.0)), float(atmo.get("cloud_cover", 0.0)), float(atmo.get("overcast", 0.0)),
+		str(atmo.get("sun_source", "")), float(atmo.get("light_energy", 0.0)),
+		(atmo.get("sky_top", Color.BLACK) as Color).to_html(false), (atmo.get("sky_horizon", Color.BLACK) as Color).to_html(false),
+		float(atmo.get("night_factor", 0.0)), float(atmo.get("lamp_factor", 0.0)), wetness,
+		runtime_override_hour, str(clock_paused_runtime)]
+
+
 func _start_log() -> void:
 	var win_size := Vector2i(0, 0)
 	if DisplayServer.get_name() != "headless":
@@ -282,6 +341,8 @@ func _start_log() -> void:
 		print("LIVE_RELOAD STARTUP_ERROR reason=%s kept_previous=defaults" % startup_tuning_error)
 	print("GAME_READY mode=exterior player=(%.2f,%.2f,%.2f) eye=%.2f fov=%.1f" % [
 		player_pos.x, player_pos.y, player_pos.z, float(tuning.player.eye_height), float(tuning.player.fov)])
+	print("ATMOS_INIT %s" % _atmo_summary())
+	_write_status("startup", startup_tuning_error, [])
 
 
 func _setup_timers() -> void:
@@ -419,34 +480,8 @@ func _build_interior_lights() -> void:
 func _refresh_environment() -> void:
 	if env == null:
 		return
-	if mode == "exterior":
-		env.background_mode = Environment.BG_SKY
-		env.sky = sky
-		env.background_color = Color(0.55, 0.75, 0.92)
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.72, 0.83, 1.0)
-		env.ambient_light_energy = float(tuning.lighting.ambient_energy)
-		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-		env.tonemap_exposure = float(tuning.lighting.exposure)
-		env.fog_enabled = true
-		env.fog_density = float(tuning.lighting.fog_density)
-		env.fog_light_color = Color.html(tuning.lighting.sky_horizon_color).lerp(Color.WHITE, 0.12)
-		env.fog_sky_affect = 0.05
-		env.glow_intensity = 0.25
-		env.glow_bloom = 0.03
-	else:
-		env.background_mode = Environment.BG_COLOR
-		env.sky = null
-		env.background_color = Color(0.035, 0.04, 0.05)
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color.html(tuning.interior_lighting.fill_color)
-		env.ambient_light_energy = float(tuning.interior_lighting.ambient_energy)
-		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-		env.tonemap_exposure = float(tuning.interior_lighting.tone_exposure)
-		env.fog_enabled = false
-		env.fog_density = 0.0
-		env.glow_intensity = 0.45
-		env.glow_bloom = 0.08
+	if not atmo.is_empty():
+		_apply_atmosphere_to_scene(true)
 
 
 func _refresh_interior_lights() -> void:
@@ -460,6 +495,783 @@ func _refresh_interior_lights() -> void:
 	for l in interior_lamp_lights:
 		(l as SpotLight3D).light_energy = lamp_energy
 		(l as SpotLight3D).light_color = col
+
+
+# =====================================================================
+# 昼夜 / 天气引擎（程序化 24h 亚热带海滨校园循环）
+# =====================================================================
+
+func _dk(t: float, se: float, sc: String, st: String, sh: String, ac: String, ae: float, fd: float, ex: float, ct: String, ca: float, me: float) -> Dictionary:
+	return {"t": t, "sun_energy": se, "sun_color": Color.html(sc), "sky_top": Color.html(st), "sky_horizon": Color.html(sh),
+		"ambient_color": Color.html(ac), "ambient_energy": ae, "fog_density": fd, "exposure": ex,
+		"cloud_tint": Color.html(ct), "cloud_alpha": ca, "moon_energy": me}
+
+
+func _wk(t: float, cloud: float, overcast: float, rain: float, fog_extra: float, wet_target: float) -> Dictionary:
+	return {"t": t, "cloud_cover": cloud, "overcast": overcast, "rain": rain, "fog_extra": fog_extra, "wet_target": wet_target}
+
+
+func _init_atmosphere_data() -> void:
+	# 晴天基准曲线（按小时平滑）：太阳色温/能量、天顶/地平线、环境色/能量、雾、曝光、云色/云透明度、月光能量。
+	# 天气（云量/阴天/降雨/额外雾/湿润目标）单独走天气日程，叠加修正光照，便于强制天气预览。
+	day_curve = [
+		_dk(0.0, 0.0, "#ffb680", "#07132b", "#162b4f", "#5e74b0", 0.38, 0.0009, 0.92, "#2a3a5e", 0.30, 0.34),
+		_dk(4.5, 0.0, "#ffb680", "#0b1938", "#24355a", "#6676a8", 0.37, 0.0015, 0.90, "#3a4568", 0.34, 0.28),
+		_dk(5.5, 0.0, "#ffb680", "#1c2e5c", "#6d537a", "#8e7e9f", 0.34, 0.0026, 0.86, "#a9849a", 0.45, 0.15),
+		_dk(6.0, 0.18, "#ffb07e", "#3d4c85", "#e88a7c", "#b996a3", 0.38, 0.0028, 0.82, "#f0a890", 0.55, 0.0),
+		_dk(6.3, 0.40, "#ffc28e", "#5e7fbd", "#ffbd9b", "#c7b3c0", 0.38, 0.0022, 0.80, "#ffd1b5", 0.55, 0.0),
+		_dk(6.5, 0.46, "#ffc795", "#5f86c9", "#ffc4a3", "#cbbbc8", 0.37, 0.0018, 0.80, "#ffd4bd", 0.55, 0.0),
+		_dk(7.5, 0.66, "#ffe0ba", "#3f85d0", "#e6d8cf", "#d2d3dc", 0.32, 0.0010, 0.78, "#ffe6d6", 0.50, 0.0),
+		_dk(9.0, 0.82, "#fff0d8", "#2d7bd0", "#bfe3fa", "#c2d2e8", 0.29, 0.0006, 0.75, "#ffffff", 0.50, 0.0),
+		_dk(10.5, 0.94, "#fff3df", "#2a7ad2", "#b9e3fc", "#b8d4ff", 0.27, 0.0005, 0.74, "#ffffff", 0.50, 0.0),
+		_dk(12.5, 0.97, "#fff7e8", "#2475cf", "#c2e8fd", "#b8d4ff", 0.27, 0.0005, 0.72, "#ffffff", 0.52, 0.0),
+		_dk(14.0, 0.86, "#fff0db", "#2b78cb", "#bfe0f5", "#bccfe8", 0.27, 0.0006, 0.74, "#fbfbfb", 0.55, 0.0),
+		_dk(15.5, 0.78, "#ffe9cc", "#2e77c5", "#c4ddec", "#c3d0e3", 0.28, 0.0007, 0.75, "#fff3e4", 0.55, 0.0),
+		_dk(16.5, 0.68, "#ffd8a6", "#356fae", "#d6d7d7", "#c9c6cd", 0.30, 0.0008, 0.76, "#ffd7b5", 0.58, 0.0),
+		_dk(17.5, 0.52, "#ffb36f", "#3d5f96", "#f0b487", "#cdb1ad", 0.32, 0.0009, 0.78, "#ffb58d", 0.62, 0.0),
+		_dk(18.2, 0.34, "#ff925c", "#3c477f", "#ff986c", "#d69c94", 0.38, 0.0010, 0.80, "#ff9d78", 0.68, 0.0),
+		_dk(18.6, 0.07, "#ff7a52", "#393b78", "#ff845b", "#df9691", 0.42, 0.0010, 0.80, "#ff9a7d", 0.72, 0.0),
+		_dk(18.8, 0.0, "#ff6e55", "#403878", "#ff7b5e", "#db8f9a", 0.43, 0.0011, 0.82, "#ffa085", 0.74, 0.0),
+		_dk(19.1, 0.0, "#ff6e55", "#2e3269", "#e9657d", "#ab7ba4", 0.39, 0.0011, 0.84, "#e899a3", 0.66, 0.02),
+		_dk(19.5, 0.0, "#ff6e55", "#172552", "#6c4c80", "#7e75a8", 0.35, 0.0011, 0.87, "#8e7fa5", 0.52, 0.10),
+		_dk(20.0, 0.0, "#ff6e55", "#0d1a3c", "#2c3b66", "#687ab0", 0.37, 0.0009, 0.90, "#4a5680", 0.40, 0.26),
+		_dk(21.5, 0.0, "#ff6e55", "#07132c", "#152a4e", "#5e74b0", 0.38, 0.0009, 0.92, "#2f3f63", 0.32, 0.34),
+		_dk(24.0, 0.0, "#ffb680", "#07132b", "#162b4f", "#5e74b0", 0.38, 0.0009, 0.92, "#2a3a5e", 0.30, 0.34),
+	]
+	# 自动天气日程（线性/平滑插值）：云量、阴天权重、雨强 0..1、额外雾密度、目标湿润度（含雨后慢干/清晨露水）
+	auto_weather_curve = [
+		_wk(0.0, 0.22, 0.0, 0.0, 0.0004, 0.0), _wk(4.0, 0.24, 0.0, 0.0, 0.0005, 0.0),
+		_wk(4.6, 0.34, 0.04, 0.0, 0.0018, 0.06), _wk(5.5, 0.48, 0.08, 0.0, 0.0036, 0.22),
+		_wk(6.0, 0.46, 0.06, 0.0, 0.0032, 0.25), _wk(6.5, 0.38, 0.04, 0.0, 0.0027, 0.24),
+		_wk(7.1, 0.30, 0.02, 0.0, 0.0019, 0.16), _wk(8.0, 0.24, 0.01, 0.0, 0.0009, 0.05),
+		_wk(9.6, 0.18, 0.0, 0.0, 0.0005, 0.0), _wk(11.0, 0.16, 0.0, 0.0, 0.0004, 0.0),
+		_wk(12.8, 0.24, 0.02, 0.0, 0.0005, 0.0), _wk(13.6, 0.50, 0.17, 0.0, 0.0007, 0.0),
+		_wk(14.0, 0.62, 0.25, 0.0, 0.0008, 0.0), _wk(15.0, 0.72, 0.34, 0.04, 0.0010, 0.02),
+		_wk(15.6, 0.82, 0.52, 0.25, 0.0012, 0.15), _wk(16.0, 0.90, 0.70, 0.52, 0.0015, 0.34),
+		_wk(16.5, 0.97, 0.86, 0.82, 0.0017, 0.62), _wk(17.0, 1.0, 0.94, 1.0, 0.0018, 0.88),
+		_wk(17.4, 1.0, 0.93, 0.94, 0.0018, 0.92), _wk(17.7, 0.95, 0.80, 0.55, 0.0016, 0.90),
+		_wk(18.0, 0.86, 0.56, 0.14, 0.0014, 0.86), _wk(18.3, 0.68, 0.30, 0.0, 0.0013, 0.78),
+		_wk(18.75, 0.52, 0.14, 0.0, 0.0012, 0.62), _wk(19.2, 0.44, 0.08, 0.0, 0.0011, 0.50),
+		_wk(19.6, 0.36, 0.04, 0.0, 0.0012, 0.38), _wk(20.3, 0.28, 0.02, 0.0, 0.0011, 0.22),
+		_wk(21.0, 0.22, 0.0, 0.0, 0.0010, 0.08), _wk(21.6, 0.20, 0.0, 0.0, 0.0010, 0.03),
+		_wk(22.0, 0.20, 0.0, 0.0, 0.0009, 0.0), _wk(24.0, 0.22, 0.0, 0.0, 0.0004, 0.0),
+	]
+	weather_label_ranges = [
+		[0.0, 4.6, "少云"], [4.6, 7.1, "薄雾转晴"], [7.1, 9.6, "晴到少云"], [9.6, 12.8, "晴间少云"],
+		[12.8, 15.2, "多云"], [15.2, 15.9, "多云转阵雨"], [15.9, 17.6, "阵雨"], [17.6, 19.2, "阵雨转多云"],
+		[19.2, 19.9, "多云"], [19.9, 22.0, "少云"], [22.0, 24.0, "晴夜"],
+	]
+	weather_period_ranges = [
+		[0.0, 4.5, "深夜"], [4.5, 6.8, "清晨"], [6.8, 10.0, "上午"], [10.0, 13.5, "正午"],
+		[13.5, 16.0, "午后"], [16.0, 18.0, "傍晚"], [18.0, 19.5, "黄昏"], [19.5, 22.0, "入夜"], [22.0, 24.0, "深夜"],
+	]
+
+
+func _sample_curve(keys: Array, hour: float) -> Dictionary:
+	var h := clampf(hour, 0.0, 24.0)
+	for i in range(keys.size() - 1):
+		var a: Dictionary = keys[i]
+		var b: Dictionary = keys[i + 1]
+		if h >= float(a.t) and h <= float(b.t):
+			var span: float = maxf(0.00001, float(b.t) - float(a.t))
+			var u: float = clampf((h - float(a.t)) / span, 0.0, 1.0)
+			u = u * u * (3.0 - 2.0 * u)
+			var out := {}
+			for key in a.keys():
+				if key == "t":
+					continue
+				var va = a[key]
+				var vb = b.get(key, va)
+				if va is Color and vb is Color:
+					out[key] = (va as Color).lerp(vb as Color, u)
+				elif (va is float or va is int) and (vb is float or vb is int):
+					out[key] = lerpf(float(va), float(vb), u)
+			return out
+	return keys[0].duplicate()
+
+
+func _get_system_hour() -> float:
+	var td := Time.get_time_dict_from_system()
+	return float(td.hour) + float(td.minute) / 60.0 + float(td.second) / 3600.0
+
+
+func _wrap_hour(h: float) -> float:
+	return fposmod(h, 24.0)
+
+
+func _fmt_hhmm(h: float) -> String:
+	var mins: int = int(floor(_wrap_hour(h) * 60.0 + 0.0001)) % 1440
+	return "%02d:%02d" % [int(mins / 60), mins % 60]
+
+
+func _solar_geometry(hour: float) -> Dictionary:
+	var phase: float = (hour - SUNRISE_HOUR) / (SUNSET_HOUR - SUNRISE_HOUR)
+	var el: float = MAX_SUN_ELEV_DEG * sin(PI * phase)
+	var az: float = SUN_AZ_START_DEG + (SUN_AZ_END_DEG - SUN_AZ_START_DEG) * clampf(phase, 0.0, 1.0)
+	return {"elevation_deg": el, "azimuth_deg": az}
+
+
+func _hour_label_from_ranges(hour: float, ranges: Array) -> String:
+	var h := _wrap_hour(hour)
+	for r in ranges:
+		if h >= float(r[0]) and h < float(r[1]):
+			return str(r[2])
+	return str(ranges[ranges.size() - 1][2])
+
+
+func _forced_weather_label(mode: String) -> String:
+	match mode:
+		"clear": return "晴朗"
+		"partly_cloudy": return "多云"
+		"overcast": return "阴天"
+		"rain": return "阵雨"
+		"fog": return "薄雾"
+	return "少云"
+
+
+func _compute_weather(hour: float) -> Dictionary:
+	var mode: String = str(tuning.weather.mode)
+	var forced: bool = mode != "auto"
+	var st := {}
+	if forced:
+		match mode:
+			"clear":
+				st = {"cloud_cover": 0.0, "overcast": 0.0, "rain": 0.0, "fog_extra": 0.0001, "wet_target": 0.0}
+			"partly_cloudy":
+				st = {"cloud_cover": 0.55, "overcast": 0.05, "rain": 0.0, "fog_extra": 0.0003, "wet_target": 0.0}
+			"overcast":
+				st = {"cloud_cover": 0.95, "overcast": 0.88, "rain": 0.0, "fog_extra": 0.0008, "wet_target": 0.0}
+			"rain":
+				st = {"cloud_cover": 1.0, "overcast": 0.92, "rain": 0.95, "fog_extra": 0.0025, "wet_target": 0.95}
+			"fog":
+				st = {"cloud_cover": 0.55, "overcast": 0.20, "rain": 0.0, "fog_extra": 0.0065, "wet_target": 0.20}
+			_:
+				st = {"cloud_cover": 0.4, "overcast": 0.1, "rain": 0.0, "fog_extra": 0.0003, "wet_target": 0.0}
+		st["label"] = _forced_weather_label(mode)
+	else:
+		st = _sample_curve(auto_weather_curve, hour)
+		st["label"] = _hour_label_from_ranges(hour, weather_label_ranges)
+	var scale: float = float(tuning.weather.rain_intensity_scale)
+	var base_rain: float = float(st.rain)
+	var eff_rain: float = clampf(base_rain * scale, 0.0, 1.0)
+	var wet_target: float = float(st.wet_target) * clampf(scale, 0.0, 1.0)
+	if not bool(tuning.weather.wet_ground):
+		wet_target = 0.0
+	st["rain_base"] = base_rain
+	st["rain"] = eff_rain
+	st["wet_target"] = clampf(wet_target, 0.0, 1.0)
+	st["forced"] = forced
+	st["mode"] = mode
+	st["period"] = _hour_label_from_ranges(hour, weather_period_ranges)
+	return st
+
+
+func _compute_atmosphere(hour: float, wstate: Dictionary) -> Dictionary:
+	var w_cloud: float = float(wstate.cloud_cover)
+	var w_over: float = float(wstate.overcast)
+	var w_rain: float = float(wstate.rain)
+	var w_fog: float = float(wstate.fog_extra)
+	var st := {}
+	var night_w := 0.0
+	var sun_el := 0.0
+	var sun_az := 0.0
+	if bool(tuning.time.enabled):
+		var k := _sample_curve(day_curve, hour)
+		var base_top: Color = k.sky_top
+		var base_hor: Color = k.sky_horizon
+		var base_amb: Color = k.ambient_color
+		var base_amb_e: float = float(k.ambient_energy)
+		var base_fog: float = float(k.fog_density)
+		var base_exp: float = float(k.exposure)
+		var base_cloud_tint: Color = k.cloud_tint
+		var base_cloud_a: float = float(k.cloud_alpha)
+		var base_sun_e: float = float(k.sun_energy)
+		var base_sun_col: Color = k.sun_color
+		var base_moon_e: float = float(k.moon_energy)
+		var solar := _solar_geometry(hour)
+		sun_el = float(solar.elevation_deg)
+		sun_az = float(solar.azimuth_deg)
+		night_w = clampf(1.0 - smoothstep(-6.0, 4.0, sun_el), 0.0, 1.0)
+		# 天气对阳光的削弱；阴雨天提高漫射环境光，避免“黑成不可玩”
+		var dim: float = clampf(w_cloud * 0.22 + w_over * 0.55 + w_rain * 0.20, 0.0, 0.96)
+		var sun_vis: float = 1.0 - dim
+		var final_sun: float = base_sun_e * sun_vis
+		if sun_el <= 0.0:
+			final_sun = 0.0
+		var moon_dim: float = clampf(w_cloud * 0.50 + w_over * 0.40 + w_rain * 0.15, 0.0, 0.90)
+		var final_moon: float = base_moon_e * (1.0 - moon_dim)
+		var src := "off"
+		var light_e := 0.0
+		var light_col := base_sun_col
+		var light_az := sun_az
+		var light_el := sun_el
+		if sun_el < -3.0 and base_moon_e > 0.001:
+			src = "moon"
+			light_e = final_moon
+			light_col = Color.html(MOON_COLOR_HTML)
+			light_az = MOON_AZ_DEG
+			light_el = MOON_ELEV_DEG
+		elif final_sun > 0.0005:
+			src = "sun"
+			light_e = final_sun
+		# 天气天空/环境：向阴雨灰蓝目标色混合（夜间目标更暗更蓝）
+		var wblend: float = clampf(maxf(0.0, w_cloud - 0.25) * 0.85 + w_over * 0.35 + w_rain * 0.25, 0.0, 1.0)
+		var target_top: Color = Color.html("#263a52").lerp(Color.html("#061226"), night_w)
+		var target_hor: Color = Color.html("#5e7389").lerp(Color.html("#162a44"), night_w)
+		var sky_top := base_top.lerp(target_top, wblend)
+		var sky_hor := base_hor.lerp(target_hor, wblend)
+		var w_amb: Color = Color.html("#95a8be").lerp(Color.html("#3f5380"), night_w)
+		var amb_col := base_amb.lerp(w_amb, wblend * 0.65)
+		var amb_e: float = base_amb_e * (1.0 + w_cloud * 0.20 + w_over * 0.16 + w_rain * 0.04)
+		var fog: float = base_fog + w_fog + w_over * 0.00020 + w_rain * 0.00060
+		var expo: float = base_exp * (1.0 + w_over * 0.02 + w_rain * 0.02)
+		var fog_col: Color = sky_hor.lerp(Color.html("#9aacbe").lerp(Color.html("#22344f"), night_w), clampf(w_over * 0.55 + w_rain * 0.45, 0.0, 0.8)).lerp(Color.WHITE, 0.05)
+		var cloud_tint: Color = base_cloud_tint.lerp(Color.html("#4a5d73").lerp(Color.html("#1b2840"), night_w), clampf(w_over * 0.80 + w_rain * 0.30, 0.0, 1.0))
+		var cloud_a: float = clampf(base_cloud_a + w_over * 0.22 + w_rain * 0.10, 0.0, 0.94)
+		var evening_lamp: float = (1.0 - smoothstep(1.0, 10.0, sun_el)) if hour >= 12.0 else 0.0
+		var bad_lamp: float = smoothstep(0.42, 0.78, (w_over * 0.45 + w_rain * 0.55) * 0.92)
+		var lamp_factor: float = clampf(maxf(maxf(night_w, evening_lamp), bad_lamp), 0.0, 1.0)
+		st = {"sky_top": sky_top, "sky_horizon": sky_hor, "ambient_color": amb_col, "ambient_energy": amb_e,
+			"fog_density": fog, "fog_color": fog_col, "exposure": expo,
+			"cloud_tint": cloud_tint, "cloud_alpha": cloud_a, "cloud_cover": w_cloud,
+			"rain": w_rain, "overcast": w_over, "snow": 0.0,
+			"light_energy": light_e, "light_color": light_col, "light_azimuth_deg": light_az, "light_elevation_deg": light_el,
+			"sun_source": src, "sun_energy": final_sun, "moon_energy": final_moon,
+			"night_factor": night_w, "lamp_factor": lamp_factor, "sun_elevation_deg": sun_el, "sun_azimuth_deg": sun_az,
+			"active_elevation_deg": light_el, "active_azimuth_deg": light_az}
+	else:
+		# 关闭自动昼夜：完全回退到静态 lighting 键；天气仍可按日程/强制叠加（强制 clear 时严格等于静态值）
+		var lt: Dictionary = tuning.lighting
+		var base_top := Color.html(lt.sky_top_color)
+		var base_hor := Color.html(lt.sky_horizon_color)
+		var base_amb := Color.html("#b8d4ff")
+		var base_amb_e: float = float(lt.ambient_energy)
+		var base_fog: float = float(lt.fog_density)
+		var base_exp: float = float(lt.exposure)
+		sun_az = float(lt.sun_azimuth_deg)
+		sun_el = float(lt.sun_elevation_deg)
+		var dim: float = clampf(w_cloud * 0.22 + w_over * 0.55 + w_rain * 0.20, 0.0, 0.96)
+		var light_e: float = float(lt.sun_energy) * (1.0 - dim)
+		var wblend: float = clampf(maxf(0.0, w_cloud - 0.25) * 0.85 + w_over * 0.35 + w_rain * 0.25, 0.0, 1.0)
+		var sky_top := base_top.lerp(Color.html("#263a52"), wblend)
+		var sky_hor := base_hor.lerp(Color.html("#5e7389"), wblend)
+		var amb_col := base_amb.lerp(Color.html("#9fb2c8"), wblend * 0.65)
+		var amb_e: float = base_amb_e * (1.0 + w_cloud * 0.20 + w_over * 0.25 + w_rain * 0.10)
+		var fog: float = base_fog + w_fog + w_over * 0.00025 + w_rain * 0.0009
+		var expo: float = base_exp * (1.0 + w_over * 0.08 + w_rain * 0.03)
+		var fog_col: Color = sky_hor.lerp(Color.html("#a6b6c8"), clampf(w_over * 0.55 + w_rain * 0.45, 0.0, 0.8)).lerp(Color.WHITE, 0.06)
+		var cloud_tint: Color = Color.html("#fff6ea").lerp(Color.html("#5d6f85"), clampf(w_over * 0.80 + w_rain * 0.30, 0.0, 1.0))
+		var cloud_a: float = clampf(0.5 + w_over * 0.22 + w_rain * 0.10, 0.0, 0.94)
+		var bad_lamp: float = smoothstep(0.42, 0.78, (w_over * 0.45 + w_rain * 0.55) * 0.92)
+		st = {"sky_top": sky_top, "sky_horizon": sky_hor, "ambient_color": amb_col, "ambient_energy": amb_e,
+			"fog_density": fog, "fog_color": fog_col, "exposure": expo,
+			"cloud_tint": cloud_tint, "cloud_alpha": cloud_a, "cloud_cover": w_cloud,
+			"rain": w_rain, "overcast": w_over, "snow": 0.0,
+			"light_energy": light_e, "light_color": Color.html(lt.sun_color), "light_azimuth_deg": sun_az, "light_elevation_deg": sun_el,
+			"sun_source": ("sun" if light_e > 0.0005 else "off"), "sun_energy": light_e, "moon_energy": 0.0,
+			"night_factor": 0.0, "lamp_factor": bad_lamp, "sun_elevation_deg": sun_el, "sun_azimuth_deg": sun_az,
+			"active_elevation_deg": sun_el, "active_azimuth_deg": sun_az}
+	st["period"] = wstate.period
+	st["weather_label"] = wstate.label
+	st["forced"] = wstate.forced
+	st["weather_mode"] = wstate.mode
+	st["time_enabled"] = bool(tuning.time.enabled)
+	st["hour"] = hour
+	return st
+
+
+func _wet_target_color(base: Color, key: String) -> Color:
+	# 湿润后更暗、略偏冷、饱和感更强；草地稍轻、硬地更明显
+	if key == "field_a" or key == "field_b" or key == "ground":
+		var lum: float = base.get_luminance()
+		return Color(base.r * 0.62, base.g * 0.68, base.b * 0.70).lerp(Color(lum * 0.50, lum * 0.66, lum * 0.58), 0.18)
+	if key == "track_red":
+		return Color(base.r * 0.56, base.g * 0.55, base.b * 0.62)
+	if key == "court_blue":
+		return Color(base.r * 0.55, base.g * 0.64, base.b * 0.76)
+	if key == "line_white":
+		return Color(base.r * 0.75, base.g * 0.78, base.b * 0.84)
+	return Color(base.r * 0.59, base.g * 0.62, base.b * 0.69)
+
+
+func _apply_wet_materials() -> void:
+	for key in WET_KEYS:
+		if not mats.has(key) or not mat_base_colors.has(key):
+			continue
+		var m: StandardMaterial3D = mats[key]
+		var base: Color = mat_base_colors[key]
+		var grass: bool = key == "field_a" or key == "field_b" or key == "ground"
+		var strength: float = clampf(wetness, 0.0, 1.0) * (0.78 if grass else 0.96)
+		m.albedo_color = base.lerp(_wet_target_color(base, key), strength)
+		var r0: float = float(mat_base_roughness.get(key, m.roughness))
+		var r_wet: float = 0.64 if grass else 0.22
+		if key == "line_white":
+			r_wet = 0.42
+		m.roughness = lerpf(r0, r_wet, clampf(wetness, 0.0, 1.0) * (0.7 if grass else 0.92))
+
+
+func _refresh_clock_hud(force: bool = false) -> void:
+	if clock_label == null or atmo.is_empty():
+		return
+	var show_clock: bool = bool(tuning.time.show_clock)
+	clock_label.visible = show_clock
+	period_label.visible = show_clock
+	if not show_clock:
+		return
+	var now := Time.get_ticks_msec()
+	if not force and now < _hud_clock_next_ms:
+		return
+	_hud_clock_next_ms = now + HUD_CLOCK_INTERVAL_MS
+	var hhmm := _fmt_hhmm(clock_hour)
+	var clock_txt := "%s · %s" % [hhmm, str(atmo.get("weather_label", ""))]
+	if clock_txt != _last_clock_text:
+		clock_label.text = clock_txt
+		_last_clock_text = clock_txt
+	var parts: Array = [str(atmo.get("period", ""))]
+	if runtime_override_hour >= 0.0:
+		parts.append("预览 %s" % hhmm)
+	elif bool(tuning.time.sync_system_clock):
+		parts.append("跟随系统")
+	elif clock_paused_runtime:
+		parts.append("已暂停")
+	else:
+		parts.append("自动")
+	if bool(atmo.get("forced", false)):
+		parts.append("强制天气")
+	var rain_now: float = float(atmo.get("rain", 0.0))
+	if rain_now > 0.02:
+		parts.append("雨强 %d%%" % int(round(rain_now * 100.0)))
+	parts.append("[ ] 调时")
+	var period_txt := " · ".join(PackedStringArray(parts))
+	if period_txt != _last_period_text:
+		period_label.text = period_txt
+		_last_period_text = period_txt
+
+
+func _update_atmosphere(delta: float, force: bool = false) -> void:
+	if tuning.is_empty() or env == null:
+		return
+	var tm: Dictionary = tuning.time
+	if runtime_override_hour >= 0.0:
+		clock_hour = _wrap_hour(runtime_override_hour)
+	elif bool(tm.sync_system_clock):
+		clock_hour = _get_system_hour()
+	elif not clock_paused_runtime and delta > 0.0:
+		var day_len: float = maxf(1.0, float(tm.day_length_seconds))
+		clock_hour = _wrap_hour(clock_hour + delta * (24.0 / day_len))
+	var wstate := _compute_weather(clock_hour)
+	weather_state = wstate
+	var st := _compute_atmosphere(clock_hour, wstate)
+	if delta > 0.0:
+		wetness = move_toward(wetness, float(wstate.wet_target), WETNESS_RATE * delta)
+	st["wetness"] = wetness
+	atmo = st
+	_atmo_accum += delta
+	if force or _atmo_accum >= ATMO_APPLY_INTERVAL:
+		_atmo_accum = 0.0
+		_apply_atmosphere_to_scene(force)
+	if force or Time.get_ticks_msec() >= _hud_clock_next_ms:
+		_refresh_clock_hud(force)
+
+
+func _clock_pause_toggle() -> void:
+	if auto_mode:
+		return
+	clock_paused_runtime = not clock_paused_runtime
+	_update_atmosphere(0.0, true)
+	_refresh_clock_hud(true)
+	_show_toast("时间已暂停 · 按 P 继续" if clock_paused_runtime else "时间继续流动", false)
+	print("CLOCK_PAUSE paused=%s hour=%.3f" % [str(clock_paused_runtime), clock_hour])
+
+
+func _clock_step_hours(step: float) -> void:
+	if auto_mode:
+		return
+	if runtime_override_hour >= 0.0:
+		runtime_override_hour = _wrap_hour(runtime_override_hour + step)
+		clock_hour = runtime_override_hour
+	else:
+		clock_hour = _wrap_hour(clock_hour + step)
+		if bool(tuning.time.sync_system_clock):
+			# 跟随系统时钟时手动调时进入预览锁定，避免下一帧又被系统时间拉回去
+			runtime_override_hour = clock_hour
+	_update_atmosphere(0.0, true)
+	_refresh_clock_hud(true)
+	_show_toast("时间 → %s" % _fmt_hhmm(clock_hour), false)
+	print("CLOCK_STEP hour=%.3f hhmm=%s override=%.2f paused=%s" % [clock_hour, _fmt_hhmm(clock_hour), runtime_override_hour, str(clock_paused_runtime)])
+
+
+func _build_atmosphere_fx() -> void:
+	_build_cloud_fx()
+	_build_rain_fx()
+	_build_lamps_fx()
+
+
+func _build_cloud_fx() -> void:
+	# 云层：10 簇柔和 billboard 云团（每簇 9 个椭圆软片），覆盖度控制哪些簇出现，整体在室外环境内、随天气染色。
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform;
+
+uniform vec4 cloud_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform float cloud_alpha = 0.5;
+uniform float cloud_cover = 0.3;
+varying float v_seed;
+varying vec2 v_uv;
+varying float v_shade;
+
+void vertex() {
+    v_uv = UV;
+    v_seed = UV2.x;
+    v_shade = COLOR.r;
+    float puff_size = UV2.y;
+    vec3 center_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    vec3 cam_right = INV_VIEW_MATRIX[0].xyz;
+    vec3 cam_up = INV_VIEW_MATRIX[1].xyz;
+    vec3 wp = center_world + cam_right * ((UV.x - 0.5) * puff_size) + cam_up * ((UV.y - 0.5) * puff_size * 0.52);
+    VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
+}
+
+void fragment() {
+    vec2 p = v_uv * 2.0 - 1.0;
+    float d = length(p);
+    float soft = 1.0 - smoothstep(0.12, 1.0, d);
+    soft = soft * soft;
+    float gate = 1.0 - smoothstep(cloud_cover - 0.015, cloud_cover + 0.025, v_seed);
+    float a = soft * cloud_alpha * gate;
+    ALBEDO = cloud_color.rgb * v_shade;
+    ALPHA = clamp(a, 0.0, 1.0);
+}
+"""
+	cloud_mat = ShaderMaterial.new()
+	cloud_mat.shader = sh
+	cloud_mat.set_shader_parameter("cloud_color", Color(1, 1, 1, 1))
+	cloud_mat.set_shader_parameter("cloud_alpha", 0.5)
+	cloud_mat.set_shader_parameter("cloud_cover", 0.3)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7744123
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idxs := PackedInt32Array()
+	# [方位角°, 距校园中心半径m, 云底高度m, 簇宽m, 出现阈值种子]；低种子簇安排在起始机位视野内
+	var clusters := [
+		[162.0, 340.0, 114.0, 150.0, 0.10],
+		[190.0, 310.0, 108.0, 132.0, 0.16],
+		[128.0, 380.0, 150.0, 140.0, 0.28],
+		[222.0, 360.0, 142.0, 150.0, 0.36],
+		[88.0, 390.0, 160.0, 145.0, 0.45],
+		[260.0, 400.0, 150.0, 140.0, 0.54],
+		[45.0, 360.0, 150.0, 140.0, 0.63],
+		[305.0, 370.0, 152.0, 150.0, 0.72],
+		[5.0, 350.0, 148.0, 140.0, 0.82],
+		[340.0, 410.0, 160.0, 150.0, 0.92],
+	]
+	var center_x := -30.0
+	var center_z := 0.0
+	for c in clusters:
+		var az: float = deg_to_rad(float(c[0]))
+		var rad: float = float(c[1])
+		var base_h: float = float(c[2])
+		var width: float = float(c[3])
+		var seed_v: float = float(c[4])
+		var cx: float = center_x + cos(az) * rad
+		var cz: float = center_z + sin(az) * rad
+		var tx: float = -sin(az)
+		var tz: float = cos(az)
+		for j in range(9):
+			var f: float = float(j) / 8.0 - 0.5
+			var off_x: float = f * width * 1.55 + rng.randf_range(-10.0, 10.0)
+			var off_z: float = rng.randf_range(-width * 0.22, width * 0.22)
+			var off_y: float = (0.30 * cos(f * PI) - 0.28) * base_h * 0.42 + rng.randf_range(-0.15, 0.15) * base_h * 0.42
+			var puff_size: float = rng.randf_range(0.44, 0.74) * width * (1.0 - absf(f) * 0.40)
+			var shade: float = rng.randf_range(0.84, 1.02) * (0.93 + 0.07 * clampf((off_y / base_h) + 0.35, 0.0, 1.0))
+			var center := Vector3(cx + tx * off_x + cos(az) * off_z, base_h + off_y, cz + tz * off_x + sin(az) * off_z)
+			var base_i: int = verts.size()
+			var quad_uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+			for uv in quad_uv:
+				verts.append(center)
+				uvs.append(uv)
+				uv2s.append(Vector2(seed_v, puff_size))
+				cols.append(Color(shade, shade, shade, 1.0))
+			for k in [0, 1, 2, 0, 2, 3]:
+				idxs.append(base_i + k)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idxs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	cloud_mesh = MeshInstance3D.new()
+	cloud_mesh.name = "WeatherCloudLayer"
+	cloud_mesh.mesh = mesh
+	cloud_mesh.material_override = cloud_mat
+	cloud_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cloud_mesh.custom_aabb = AABB(Vector3(-650.0, -80.0, -650.0), Vector3(1300.0, 600.0, 1300.0))
+	cloud_mesh.visible = false
+	exterior_root.add_child(cloud_mesh)
+
+
+func _build_rain_fx() -> void:
+	# 雨丝：单 Mesh 1600 条 camera-facing 细长雨线，顶点着色器内做下落循环；随玩家水平位置移动，不进内馆。
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform;
+
+uniform float rain_amount = 0.8;
+uniform float rain_opacity = 0.0;
+uniform vec4 rain_color : source_color = vec4(0.82, 0.90, 0.98, 1.0);
+uniform vec3 camera_world_pos = vec3(0.0, 1.7, 0.0);
+uniform float volume_height = 18.0;
+uniform float base_speed = 21.0;
+uniform float base_length = 0.86;
+uniform float base_width = 0.021;
+uniform vec2 wind = vec2(0.9, 0.25);
+varying float v_alpha;
+varying float v_uvx;
+varying float v_uvy;
+
+void vertex() {
+    float phase = UV2.x;
+    float speed_var = UV2.y;
+    float len_var = COLOR.r;
+    float alpha_var = COLOR.g;
+    v_uvx = UV.x;
+    v_uvy = UV.y;
+    float speed = base_speed * speed_var;
+    float cycle = volume_height + 4.0;
+    vec3 center = VERTEX;
+    float fallen = mod(phase * cycle + TIME * speed, cycle);
+    center.y = volume_height - fallen;
+    center.x += sin(TIME * 0.7 + phase * 31.0) * 0.18;
+    vec3 wc = (MODEL_MATRIX * vec4(center, 1.0)).xyz;
+    vec3 fall_dir = normalize(vec3(wind.x, -1.0, wind.y));
+    vec3 to_cam = normalize(camera_world_pos - wc);
+    vec3 side = normalize(cross(fall_dir, to_cam));
+    float width = base_width * (0.72 + 0.58 * alpha_var);
+    float streak_len = base_length * len_var;
+    vec3 wp = wc + side * (UV.x - 0.5) * width + fall_dir * (UV.y - 0.5) * streak_len;
+    VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
+    float active = step(phase, clamp(rain_amount * 1.12, 0.0, 1.0));
+    float cam_dist = length(camera_world_pos - wc);
+    float near_fade = smoothstep(1.8, 5.5, cam_dist);
+    float far_fade = 1.0 - smoothstep(38.0, 52.0, cam_dist);
+    v_alpha = alpha_var * active * near_fade * far_fade;
+}
+
+void fragment() {
+    float edge = 1.0 - pow(abs(v_uvx * 2.0 - 1.0), 2.0);
+    float ends = smoothstep(0.0, 0.14, v_uvy) * (1.0 - smoothstep(0.84, 1.0, v_uvy));
+    float a = v_alpha * edge * mix(0.35, 1.0, ends) * rain_opacity * 0.80;
+    ALBEDO = rain_color.rgb;
+    ALPHA = clamp(a, 0.0, 1.0);
+}
+"""
+	rain_mat = ShaderMaterial.new()
+	rain_mat.shader = sh
+	rain_mat.render_priority = 4
+	rain_mat.set_shader_parameter("rain_amount", 0.0)
+	rain_mat.set_shader_parameter("rain_opacity", 0.0)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261226
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idxs := PackedInt32Array()
+	for i in range(RAIN_STREAK_COUNT):
+		var center := Vector3(rng.randf_range(-24.0, 24.0), 0.0, rng.randf_range(-24.0, 24.0))
+		var phase: float = rng.randf()
+		var speed_var: float = rng.randf_range(0.80, 1.22)
+		var len_var: float = rng.randf_range(0.70, 1.38)
+		var alpha_var: float = rng.randf_range(0.55, 1.0)
+		var base_i: int = verts.size()
+		var quad_uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+		for uv in quad_uv:
+			verts.append(center)
+			uvs.append(uv)
+			uv2s.append(Vector2(phase, speed_var))
+			cols.append(Color(len_var, alpha_var, 0.0, 1.0))
+		for k in [0, 1, 2, 0, 2, 3]:
+			idxs.append(base_i + k)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idxs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	rain_root = Node3D.new()
+	rain_root.name = "RainVolumeRoot"
+	exterior_root.add_child(rain_root)
+	rain_mesh = MeshInstance3D.new()
+	rain_mesh.name = "RainStreaks"
+	rain_mesh.mesh = mesh
+	rain_mesh.material_override = rain_mat
+	rain_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rain_mesh.custom_aabb = AABB(Vector3(-32.0, -6.0, -32.0), Vector3(64.0, 34.0, 64.0))
+	rain_mesh.visible = false
+	rain_root.add_child(rain_mesh)
+
+
+func _build_lamps_fx() -> void:
+	# 6 盏暖色校园路灯：灯杆/灯罩常显，发光与 OmniLight 随夜/阴雨权重自动亮起。
+	lamp_root = Node3D.new()
+	lamp_root.name = "CampusLamps"
+	exterior_root.add_child(lamp_root)
+	lamp_lights.clear()
+	lamp_lantern_mat = _make_material("路灯灯罩_夜暖光", "#d8c6a6", 0.38, 0.0)
+	lamp_lantern_mat.emission_enabled = true
+	lamp_lantern_mat.emission = Color.html("#ffb45e")
+	lamp_lantern_mat.emission_energy_multiplier = 0.0
+	var pole_mat := _make_material("路灯杆_深灰金属", "#343b43", 0.55, 0.55)
+	var cap_mat := _make_material("路灯灯帽", "#262c33", 0.5, 0.4)
+	var pole_mesh := CylinderMesh.new()
+	pole_mesh.top_radius = 0.055
+	pole_mesh.bottom_radius = 0.085
+	pole_mesh.height = 3.55
+	pole_mesh.radial_segments = 10
+	pole_mesh.rings = 2
+	var base_mesh := CylinderMesh.new()
+	base_mesh.top_radius = 0.12
+	base_mesh.bottom_radius = 0.18
+	base_mesh.height = 0.30
+	base_mesh.radial_segments = 10
+	base_mesh.rings = 1
+	var globe_mesh := SphereMesh.new()
+	globe_mesh.radius = 0.24
+	globe_mesh.height = 0.48
+	globe_mesh.radial_segments = 14
+	globe_mesh.rings = 8
+	var cap_mesh := CylinderMesh.new()
+	cap_mesh.top_radius = 0.04
+	cap_mesh.bottom_radius = 0.27
+	cap_mesh.height = 0.14
+	cap_mesh.radial_segments = 12
+	cap_mesh.rings = 1
+	var lamp_positions := [
+		Vector3(-70.3, 0.0, 17.9), Vector3(-69.3, 0.0, 9.55),
+		Vector3(-63.3, 0.0, 19.3), Vector3(-62.3, 0.0, 9.7),
+		Vector3(-69.5, 0.0, -22.0), Vector3(-69.0, 0.0, -52.0),
+	]
+	for pos in lamp_positions:
+		var root := Node3D.new()
+		root.name = "PathLamp"
+		root.position = pos
+		lamp_root.add_child(root)
+		var base := MeshInstance3D.new(); base.mesh = base_mesh; base.material_override = pole_mat; base.position = Vector3(0, 0.15, 0); root.add_child(base)
+		var pole := MeshInstance3D.new(); pole.mesh = pole_mesh; pole.material_override = pole_mat; pole.position = Vector3(0, 1.95, 0); root.add_child(pole)
+		var globe := MeshInstance3D.new(); globe.mesh = globe_mesh; globe.material_override = lamp_lantern_mat; globe.position = Vector3(0, 3.76, 0); globe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(globe)
+		var cap := MeshInstance3D.new(); cap.mesh = cap_mesh; cap.material_override = cap_mat; cap.position = Vector3(0, 4.04, 0); root.add_child(cap)
+		var l := OmniLight3D.new()
+		l.name = "LampLight"
+		l.position = Vector3(0, 3.55, 0)
+		l.omni_range = 13.0
+		l.omni_attenuation = 1.25
+		l.light_color = Color.html("#ffbf75")
+		l.light_energy = 0.0
+		l.light_specular = 0.25
+		l.shadow_enabled = false
+		l.visible = false
+		root.add_child(l)
+		lamp_lights.append(l)
+		static_colliders.append(Vector3(float(pos.x), float(pos.z), 0.30))
+
+
+func _apply_atmosphere_to_scene(force: bool = false) -> void:
+	if atmo.is_empty() or env == null:
+		return
+	if force or absf(wetness - _applied_wetness) > 0.002:
+		_applied_wetness = wetness
+		_apply_wet_materials()
+	var st := atmo
+	if mode == "exterior":
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.background_color = st.sky_horizon
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = st.ambient_color
+		env.ambient_light_energy = st.ambient_energy
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.tonemap_exposure = clampf(float(st.exposure), 0.35, 1.6)
+		env.fog_enabled = true
+		env.fog_density = clampf(float(st.fog_density), 0.0, 0.03)
+		env.fog_light_color = st.fog_color
+		env.fog_light_energy = 0.8
+		env.fog_sky_affect = clampf(0.05 + float(st.rain) * 0.20 + float(st.overcast) * 0.08, 0.05, 0.45)
+		env.glow_intensity = 0.25
+		env.glow_bloom = 0.03
+		sky_mat.sky_top_color = st.sky_top
+		sky_mat.sky_horizon_color = st.sky_horizon
+		sky_mat.sky_curve = 0.11
+		sky_mat.sky_energy_multiplier = 1.0
+		sky_mat.ground_horizon_color = st.sky_horizon
+		var gcol := Color.html(str(tuning.exterior.ground_green))
+		sky_mat.ground_bottom_color = gcol.lerp(st.sky_horizon, 0.28)
+		sky_mat.ground_curve = 0.08
+		sky_mat.ground_energy_multiplier = 1.0
+		sky_mat.sun_angle_max = 16.0
+		sky_mat.sun_curve = 0.1
+		var az: float = deg_to_rad(float(st.light_azimuth_deg))
+		var el: float = deg_to_rad(float(st.light_elevation_deg))
+		var to_light := Vector3(cos(el) * cos(az), sin(el), cos(el) * sin(az)).normalized()
+		sun.look_at_from_position(to_light * 100.0, Vector3.ZERO, Vector3.UP)
+		sun.light_energy = float(st.light_energy)
+		sun.light_color = st.light_color
+		# 云层
+		cloud_mat.set_shader_parameter("cloud_color", Color(st.cloud_tint.r, st.cloud_tint.g, st.cloud_tint.b, 1.0))
+		cloud_mat.set_shader_parameter("cloud_alpha", float(st.cloud_alpha))
+		cloud_mat.set_shader_parameter("cloud_cover", float(st.cloud_cover))
+		cloud_mesh.visible = float(st.cloud_cover) > 0.01 and float(st.cloud_alpha) > 0.01
+		# 雨丝（跟随玩家水平位置，不旋转，始终世界竖直下落）
+		rain_root.position = Vector3(camera.global_position.x, 0.0, camera.global_position.z)
+		rain_mat.set_shader_parameter("camera_world_pos", camera.global_position)
+		rain_mat.set_shader_parameter("rain_amount", clampf(float(st.rain), 0.0, 1.0))
+		rain_mat.set_shader_parameter("rain_opacity", clampf(float(st.rain) * 1.15, 0.0, 1.0))
+		rain_mesh.visible = float(st.rain) > 0.012
+		# 路灯 / 远景窗灯
+		var lf: float = clampf(float(st.lamp_factor), 0.0, 1.0)
+		lamp_lantern_mat.emission_energy_multiplier = lf * 4.2
+		lamp_lantern_mat.albedo_color = Color.html("#d8c6a6").lerp(Color.html("#ffe0a6"), lf)
+		for l in lamp_lights:
+			(l as OmniLight3D).light_energy = lf * 2.6
+			(l as OmniLight3D).visible = lf > 0.012
+		var win_mat: StandardMaterial3D = mats["bldg_window"]
+		win_mat.emission_energy_multiplier = lf * 0.95
+	else:
+		# 内馆：主灯保持明亮；环境补光随外景夜晚/阴雨略微偏冷、最多减 10%，不会变黑。
+		env.background_mode = Environment.BG_COLOR
+		env.sky = null
+		env.background_color = Color(0.035, 0.04, 0.05)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		var night_w: float = clampf(float(st.night_factor), 0.0, 1.0)
+		var fill_col := Color.html(str(tuning.interior_lighting.fill_color))
+		var cool_fill := Color(0.66, 0.77, 1.0)
+		var tint_amt: float = clampf(night_w * 0.24 + float(st.overcast) * 0.05, 0.0, 0.30)
+		env.ambient_light_color = fill_col.lerp(cool_fill, tint_amt)
+		env.ambient_light_energy = float(tuning.interior_lighting.ambient_energy) * (1.0 - 0.10 * night_w)
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		env.tonemap_exposure = clampf(float(tuning.interior_lighting.tone_exposure), 0.4, 1.5)
+		env.fog_enabled = false
+		env.fog_density = 0.0
+		env.glow_intensity = 0.45
+		env.glow_bloom = 0.08
+		cloud_mesh.visible = false
+		rain_mesh.visible = false
+		for l in lamp_lights:
+			(l as OmniLight3D).visible = false
+		var win_mat2: StandardMaterial3D = mats["bldg_window"]
+		win_mat2.emission_energy_multiplier = 0.0
 
 
 # =====================================================================
@@ -566,6 +1378,15 @@ func _build_materials() -> void:
 	mats["bldg_1"] = _make_material("背景楼_暖白", "#f0e8d9", 0.9)
 	mats["bldg_2"] = _make_material("背景楼_浅杏", "#ead9c7", 0.9)
 	mats["bldg_3"] = _make_material("背景楼_浅灰蓝", "#dbe3e4", 0.9)
+	mat_base_roughness.clear()
+	for key in WET_KEYS:
+		if mats.has(key):
+			mat_base_roughness[key] = (mats[key] as StandardMaterial3D).roughness
+	# 远景楼窗：白天普通玻璃，夜间可带暖色自发光（由天气/昼夜引擎调 emission_energy_multiplier）
+	var win_mat: StandardMaterial3D = mats["bldg_window"]
+	win_mat.emission_enabled = true
+	win_mat.emission = Color.html("#ffd18a")
+	win_mat.emission_energy_multiplier = 0.0
 
 
 func _build_site() -> void:
@@ -1185,6 +2006,15 @@ func _input(event: InputEvent) -> void:
 			KEY_2:
 				_request_mode("interior")
 				get_viewport().set_input_as_handled()
+			KEY_P:
+				_clock_pause_toggle()
+				get_viewport().set_input_as_handled()
+			KEY_BRACKETLEFT:
+				_clock_step_hours(-CLOCK_STEP_HOURS)
+				get_viewport().set_input_as_handled()
+			KEY_BRACKETRIGHT:
+				_clock_step_hours(CLOCK_STEP_HOURS)
+				get_viewport().set_input_as_handled()
 
 
 func _try_interact() -> void:
@@ -1275,6 +2105,8 @@ func _process(delta: float) -> void:
 		_perf_time = 0.0
 		_perf_frames = 0
 
+	# 昼夜与天气：时钟逐帧推进；环境/灯光/云雨/材质约 20Hz 平滑应用；内馆同样走时钟
+	_update_atmosphere(delta)
 	if not auto_mode and not transitioning:
 		_update_movement(delta)
 	_update_camera_transform(delta)
@@ -1496,7 +2328,7 @@ func _poll_tuning(force: bool) -> void:
 		str(tuning.exterior.field_green_a), str(tuning.exterior.field_green_b), str(tuning.exterior.track_red),
 		float(tuning.exterior.gym_x), float(tuning.exterior.gym_z), float(tuning.exterior.gym_yaw_deg), float(tuning.exterior.gym_scale_uniform),
 		float(tuning.player.fov), float(tuning.player.move_speed), int(tuning.exterior.field_stripe_count), str(tuning.interior.light_color)]
-	print("LIVE_RELOAD_OK time=%s changed=%s %s" % [hms, str(changed), fields])
+	print("LIVE_RELOAD_OK time=%s changed=%s %s | %s" % [hms, str(changed), fields, _atmo_summary()])
 	_write_status("ok", "", changed)
 
 
@@ -1547,6 +2379,17 @@ func _write_status(status: String, message: String, changed: Array) -> void:
 		"reload_count": tuning_reload_count,
 		"error_count": tuning_error_count,
 		"applied": tuning,
+		"clock_hour": snappedf(clock_hour, 0.001),
+		"clock_hhmm": _fmt_hhmm(clock_hour),
+		"weather_label": str(atmo.get("weather_label", weather_state.get("label", ""))),
+		"period": str(atmo.get("period", weather_state.get("period", ""))),
+		"rain": snappedf(float(atmo.get("rain", 0.0)), 0.001),
+		"wetness": snappedf(wetness, 0.001),
+		"sun_source": str(atmo.get("sun_source", "")),
+		"light_energy": snappedf(float(atmo.get("light_energy", 0.0)), 0.001),
+		"night_factor": snappedf(float(atmo.get("night_factor", 0.0)), 0.001),
+		"time_paused_runtime": clock_paused_runtime,
+		"override_hour_runtime": snappedf(runtime_override_hour, 0.001),
 	}
 	DirAccess.make_dir_recursive_absolute(status_out_abs.get_base_dir())
 	var f := FileAccess.open(status_out_abs, FileAccess.WRITE)
@@ -1582,47 +2425,65 @@ func _apply_tuning(changed: Array) -> void:
 	_set_mat_color("paving", str(tuning.exterior.paving_color))
 	_set_mat_color("ground", str(tuning.exterior.ground_green))
 
-	# 外景灯光/天空/太阳/雾
+	# 时钟热加载语义：只有 start_hour / sync_system_clock / override_hour 会按预期重置/锁定；
+	# 改 day_length_seconds / paused / weather.mode 等不重置当前 clock_hour。
+	if changed.has("*"):
+		runtime_override_hour = float(tuning.time.override_hour)
+		clock_paused_runtime = bool(tuning.time.paused)
+		if runtime_override_hour >= 0.0:
+			clock_hour = _wrap_hour(runtime_override_hour)
+		elif bool(tuning.time.sync_system_clock):
+			clock_hour = _get_system_hour()
+		else:
+			clock_hour = fposmod(float(tuning.time.start_hour), 24.0)
+	else:
+		if changed.has("time.start_hour"):
+			runtime_override_hour = float(tuning.time.override_hour)
+			if runtime_override_hour >= 0.0:
+				clock_hour = _wrap_hour(runtime_override_hour)
+			elif bool(tuning.time.sync_system_clock):
+				clock_hour = _get_system_hour()
+			else:
+				clock_hour = fposmod(float(tuning.time.start_hour), 24.0)
+		if changed.has("time.sync_system_clock"):
+			if bool(tuning.time.sync_system_clock) and runtime_override_hour < 0.0:
+				clock_hour = _get_system_hour()
+		if changed.has("time.override_hour"):
+			runtime_override_hour = float(tuning.time.override_hour)
+			if runtime_override_hour >= 0.0:
+				clock_hour = _wrap_hour(runtime_override_hour)
+		if changed.has("time.paused"):
+			clock_paused_runtime = bool(tuning.time.paused)
+
+	# 外景灯光/天空/太阳/雾/云雨/湿润地面/路灯 + 内馆环境微调（统一由昼夜天气引擎应用）
 	_apply_exterior_lighting()
 
 	# 玩家相机 / UI
 	_update_camera_transform(0.0)
 	_apply_ui_state()
 	_refresh_memory_card()
+	_refresh_clock_hud(true)
 	if live_error != "":
 		_show_live_toast("Live JSON error · 保留上一份有效参数\n" + live_error, "error")
 	# 若玩家因模型/边界改动卡入碰撞体，下一帧 _constrain_position 自动推出
 
 
 func _set_mat_color(key: String, hex: String) -> void:
+	# 只记录 tuning 的基础色；实际 albedo/roughness 由 _apply_wet_materials 按当前湿润度在基础色上混色，
+	# 因此热改草绿/跑道红等会即时生效，且不会被天气湿润度锁死。
 	if mats.has(key):
 		var m: StandardMaterial3D = mats[key]
-		m.albedo_color = Color.html(hex)
+		var base := Color.html(hex)
+		mat_base_colors[key] = base
+		m.albedo_color = base
+		if mat_base_roughness.has(key):
+			m.roughness = float(mat_base_roughness[key])
+	_apply_wet_materials()
 
 
 func _apply_exterior_lighting() -> void:
-	var lt: Dictionary = tuning.lighting
-	var top := Color.html(lt.sky_top_color)
-	var horizon := Color.html(lt.sky_horizon_color)
-	sky_mat.sky_top_color = top
-	sky_mat.sky_horizon_color = horizon
-	sky_mat.sky_curve = 0.11
-	sky_mat.sky_energy_multiplier = 1.0
-	sky_mat.ground_horizon_color = horizon
-	sky_mat.ground_bottom_color = Color.html(tuning.exterior.ground_green).lerp(horizon, 0.28)
-	sky_mat.ground_curve = 0.08
-	sky_mat.ground_energy_multiplier = 1.0
-	sky_mat.sun_angle_max = 16.0
-	sky_mat.sun_curve = 0.1
-
-	var az: float = deg_to_rad(float(lt.sun_azimuth_deg))
-	var el: float = deg_to_rad(float(lt.sun_elevation_deg))
-	var to_sun := Vector3(cos(el) * cos(az), sin(el), cos(el) * sin(az)).normalized()
-	sun.look_at_from_position(to_sun * 100.0, Vector3.ZERO, Vector3.UP)
-	sun.light_energy = float(lt.sun_energy)
-	sun.light_color = Color.html(lt.sun_color)
-	_refresh_environment()
-	_refresh_interior_lights()
+	# 兼容旧调用名：统一走昼夜/天气引擎（time.enabled=false 时自动回退静态 lighting 键）
+	_update_atmosphere(0.0, true)
 
 
 # =====================================================================
@@ -1759,7 +2620,11 @@ func _build_ui() -> void:
 	status_top.add_child(_spacer(true, false))
 	fps_label = _label("-- FPS", 13, Color(0.82, 0.9, 0.97))
 	status_top.add_child(fps_label)
-	live_status_label = _label("实时参数 · 每 250 ms 自动检测", 12, Color(0.67, 0.80, 0.9))
+	clock_label = _label("16:00 · 多云", 21, Color(1.0, 0.94, 0.82), true)
+	status_col.add_child(clock_label)
+	period_label = _label("傍晚 · 自动 · [ ] 调时", 12, Color(0.82, 0.89, 0.96))
+	status_col.add_child(period_label)
+	live_status_label = _label("实时参数 · 每 250 ms 自动检测", 11, Color(0.62, 0.76, 0.88))
 	status_col.add_child(live_status_label)
 
 	live_toast_panel = _panel(Color(0.09, 0.27, 0.18, 0.92), Color(0.45, 0.86, 0.62, 0.85), 12, 14, 9)
@@ -1849,7 +2714,7 @@ func _build_ui() -> void:
 	bottom_col.add_child(controls_row)
 	var controls_panel := _panel(Color(0.045, 0.07, 0.10, 0.66), Color(1.0, 1.0, 1.0, 0.10), 12, 16, 8)
 	controls_row.add_child(controls_panel)
-	var controls_text := "WASD 移动  ·  鼠标 环视  ·  Shift 奔跑  ·  E 互动  ·  Tab 回忆卡  ·  F12 截图  ·  F5 重载  ·  1/2 场景  ·  F9 隐藏HUD  ·  Esc 释放鼠标"
+	var controls_text := "WASD 移动  ·  鼠标 环视  ·  Shift 奔跑  ·  E 互动  ·  Tab 回忆卡  ·  F12 截图  ·  F5 重载  ·  1/2 场景  ·  P 暂停时间  ·  [ ] 调时 ±15 分  ·  F9 隐藏HUD  ·  Esc 释放鼠标"
 	controls_panel.add_child(_label(controls_text, 13, Color(0.86, 0.91, 0.96)))
 	controls_row.add_child(_spacer(true, false))
 
@@ -2081,6 +2946,7 @@ func _run_auto_capture() -> void:
 	var res := await _save_viewport_png(capture_abs)
 	var fps_val := Engine.get_frames_per_second()
 	if res.ok:
+		print("CAPTURE_ATMOS kind=%s %s" % [capture_kind, _atmo_summary()])
 		print("CAPTURE_OK kind=%s path=%s width=%d height=%d fps=%.1f" % [capture_kind, capture_abs, int(res.width), int(res.height), fps_val])
 		get_tree().quit(0)
 	else:
@@ -2130,11 +2996,29 @@ func _write_text_abs(abs_path: String, text: String) -> bool:
 	return true
 
 
+func _st_color_close(a: Color, b: Color, tol: float = 0.012) -> bool:
+	return absf(a.r - b.r) <= tol and absf(a.g - b.g) <= tol and absf(a.b - b.b) <= tol
+
+
+func _st_reset_clock_defaults() -> void:
+	clock_hour = fposmod(float(base_tuning.time.start_hour), 24.0)
+	runtime_override_hour = float(base_tuning.time.override_hour)
+	clock_paused_runtime = bool(base_tuning.time.paused)
+	wetness = 0.0
+	_applied_wetness = -1.0
+	_update_atmosphere(0.0, true)
+	_refresh_clock_hud(true)
+
+
 func _run_selftest() -> void:
 	print("SELFTEST_BEGIN pid=%d engine=%s mode=%s" % [OS.get_process_id(), str(Engine.get_version_info().get("string", "?")), mode])
 	await get_tree().create_timer(2.6).timeout
 	var win_size := get_window().size
 	print("SELFTEST_FPS engine_fps=%.1f window=%dx%d renderer=%s mouse_mode=%d" % [Engine.get_frames_per_second(), win_size.x, win_size.y, str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "?")), int(Input.mouse_mode)])
+
+	# 0) 初始时钟自动推进 + HUD 天气时钟行
+	_st_check("clock_auto_running", runtime_override_hour < 0.0 and not clock_paused_runtime and clock_hour > float(base_tuning.time.start_hour) + 0.03 and clock_hour < 16.6, "hour=%.3f hhmm=%s weather=%s" % [clock_hour, _fmt_hhmm(clock_hour), str(atmo.get("weather_label", ""))])
+	_st_check("hud_clock_visible", clock_label.visible and clock_label.text.contains("·") and period_label.text.contains("自动") and period_label.text.contains("[ ] 调时"), "clock='%s' period='%s'" % [clock_label.text, period_label.text])
 
 	# 初始遮罩“点击开始 / 继续”留档，然后测试内把状态标成“已捕获”（不真正捕获系统鼠标）。
 	var shot_cover := await _save_viewport_png(ProjectSettings.globalize_path("res://debug_capture/qa_start_overlay.png"))
@@ -2169,25 +3053,51 @@ func _run_selftest() -> void:
 	_st_check("interior_bounds", p_in.x <= INTERIOR_BOUND_X + 0.001 and p_in.z <= INTERIOR_BOUND_Z + 0.001 and p_in.y == 0.0, "pos=(%.2f,%.2f,%.2f)" % [p_in.x, p_in.y, p_in.z])
 	_set_mode_immediate("exterior")
 
-	# 3) 靠近主入口 → HUD 提示 → 按 E 进内馆
+	# 3) 时钟快捷键：P 暂停/继续；[ ] 每次 ±15 分钟
+	await _inject_key(KEY_P)
+	var h_pause := clock_hour
+	await get_tree().create_timer(0.55).timeout
+	_st_check("clock_pause_key", clock_paused_runtime and absf(clock_hour - h_pause) < 0.002 and period_label.text.contains("已暂停"), "paused=%s delta=%.4f period='%s'" % [str(clock_paused_runtime), clock_hour - h_pause, period_label.text])
+	await _inject_key(KEY_P)
+	var h_resume := clock_hour
+	await get_tree().create_timer(0.60).timeout
+	var d_resume := fposmod(clock_hour - h_resume, 24.0)
+	_st_check("clock_resume_key", not clock_paused_runtime and d_resume > 0.008 and d_resume < 0.045, "delta=%.4fh period='%s'" % [d_resume, period_label.text])
+	var h_step0 := clock_hour
+	await _inject_key(KEY_BRACKETRIGHT)
+	var d_step_plus := fposmod(clock_hour - h_step0, 24.0)
+	_st_check("clock_step_forward", absf(d_step_plus - CLOCK_STEP_HOURS) < 0.025, "delta=%.3fh displayed=%s" % [d_step_plus, clock_label.text])
+	await _inject_key(KEY_BRACKETLEFT)
+	var d_step_back := fposmod(clock_hour - h_step0 + 12.0, 24.0) - 12.0
+	_st_check("clock_step_back", absf(d_step_back) < 0.025, "net_delta=%.3fh displayed=%s" % [d_step_back, clock_label.text])
+
+	# 4) 靠近主入口 → HUD 提示 → 按 E 进内馆（内馆隐藏雨丝、时钟继续）
 	var door_world: Vector3 = gym_root.transform * GYM_DOOR_LOCAL
 	var entry_world: Vector3 = gym_root.transform * Vector3(22.6, 0.0, -2.52)
 	_set_player_pose(entry_world, _yaw_deg_to_target(entry_world, door_world), 2.0)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_st_check("entrance_prompt", near_entrance and prompt_panel.visible and prompt_label.text.contains("进入体育馆"), "near=%s visible=%s prompt=%s pos=(%.2f,%.2f)" % [str(near_entrance), str(prompt_panel.visible), prompt_label.text, player_pos.x, player_pos.z])
+	var h_enter0 := clock_hour
+	var rain_ext_before: bool = rain_mesh.visible
+	var label_before_enter := str(atmo.get("weather_label", ""))
 	await _inject_key(KEY_E)
 	await get_tree().create_timer(0.85).timeout
 	_st_check("enter_interior_by_E", mode == "interior" and interior_root.visible and not exterior_root.visible, "mode=%s interior_visible=%s player=(%.2f,%.2f,%.2f)" % [mode, str(interior_root.visible), player_pos.x, player_pos.y, player_pos.z])
+	var d_inside := fposmod(clock_hour - h_enter0, 24.0)
+	_st_check("interior_rain_hidden_and_clock_runs", not rain_mesh.visible and d_inside > 0.012 and d_inside < 0.07 and clock_label.visible and clock_label.text.contains("·"), "rain_mesh_visible=%s clock_delta=%.4fh clock='%s'" % [str(rain_mesh.visible), d_inside, clock_label.text])
 	_st_check("interior_prompt", prompt_panel.visible and prompt_label.text.contains("返回操场"), "prompt=%s visible=%s" % [prompt_label.text, str(prompt_panel.visible)])
+	toast_panel.visible = false
+	live_toast_panel.visible = false
 	var shot_spawn := await _save_viewport_png(ProjectSettings.globalize_path("res://debug_capture/qa_interior_spawn.png"))
 	_st_check("interior_spawn_capture", shot_spawn.ok, "path=debug_capture/qa_interior_spawn.png %dx%d" % [int(shot_spawn.width), int(shot_spawn.height)])
 
-	# 4) 按 E 回外景，出生在正门外
+	# 按 E 回外景，出生在正门外；时钟/天气延续，雨丝重新显示
 	await _inject_key(KEY_E)
 	await get_tree().create_timer(0.95).timeout
 	var d_out := Vector2(player_pos.x - door_world.x, player_pos.z - door_world.z).length()
 	_st_check("return_exterior_by_E", mode == "exterior" and exterior_root.visible and not interior_root.visible and d_out > 2.0 and d_out < 6.0, "mode=%s outside_door_dist=%.2f yaw=%.1f" % [mode, d_out, rad_to_deg(yaw)])
+	_st_check("exterior_rain_restored_state_continues", rain_mesh.visible == rain_ext_before and str(atmo.get("weather_label", "")) == label_before_enter and rain_mesh.visible, "rain_restored=%s rain_ext_before=%s weather='%s'" % [str(rain_mesh.visible), str(rain_ext_before), str(atmo.get("weather_label", ""))])
 
 	# 5) 回忆卡 Tab 开关
 	_set_start_pose("exterior")
@@ -2196,18 +3106,141 @@ func _run_selftest() -> void:
 	await get_tree().create_timer(0.15).timeout
 	var mem_ok: bool = notes_open and memory_panel.visible and memory_title_label.text.contains("外景") and memory_note_label.text == str(tuning.notes.exterior_text)
 	_st_check("memory_card_open", mem_ok, "visible=%s title=%s note_len=%d" % [str(memory_panel.visible), memory_title_label.text, memory_note_label.text.length()])
+	toast_panel.visible = false
+	live_toast_panel.visible = false
 	var shot_mem := await _save_viewport_png(ProjectSettings.globalize_path("res://debug_capture/qa_memory_card.png"))
 	_st_check("memory_card_capture", shot_mem.ok, "path=debug_capture/qa_memory_card.png")
 	await _inject_key(KEY_TAB)
 	await get_tree().create_timer(0.12).timeout
 	_st_check("memory_card_close", not notes_open and not memory_panel.visible, "visible=%s" % str(memory_panel.visible))
 
-	# 6) 热加载：只改 --tuning 指定的覆盖文件，不碰用户 live_tuning.json；测试后恢复覆盖文件
-	if tuning_override_arg != "":
+	if tuning_override_arg == "":
+		_st_check("tuning_override_required_for_time_tests", false, "selftest 需要 --tuning 指向可写覆盖文件")
+	else:
 		var original_text := _read_text_abs(tuning_watch_path)
 		var old_title: String = str(tuning.title)
 		var base_gym_x: float = float(base_tuning.exterior.gym_x)
 		var live_gym_x: float = base_gym_x + 4.0
+
+		# 6a) 时间/天气热预览：show_clock 开关
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"show_clock": false}}) + "\n")
+		await get_tree().create_timer(0.8).timeout
+		_st_check("show_clock_toggle", not bool(tuning.time.show_clock) and not clock_label.visible and not period_label.visible, "clock_visible=%s period_visible=%s" % [str(clock_label.visible), str(period_label.visible)])
+
+		# 6b) 06:30 清晨薄雾/日出
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 6.5}}) + "\n")
+		await get_tree().create_timer(0.95).timeout
+		_st_check("time_0630_dawn", absf(clock_hour - 6.5) < 0.01 and str(weather_state.label) == "薄雾转晴" and str(atmo.period) == "清晨" and str(atmo.sun_source) == "sun" and float(atmo.light_energy) > 0.25 and float(atmo.light_energy) < 0.7 and float(atmo.fog_density) > 0.0035 and float(atmo.active_elevation_deg) > 1.0 and float(atmo.active_elevation_deg) < 9.0 and clock_label.visible and clock_label.text == "06:30 · 薄雾转晴", "clock='%s' period='%s' light=%.3f elev=%.1f fog=%.4f source=%s" % [clock_label.text, str(atmo.period), float(atmo.light_energy), float(atmo.active_elevation_deg), float(atmo.fog_density), str(atmo.sun_source)])
+
+		# 6c) 10:30 晴朗
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		var sunny_light := float(atmo.light_energy)
+		var sunny_sky: Color = atmo.sky_top
+		_st_check("time_1030_sunny", absf(clock_hour - 10.5) < 0.01 and str(weather_state.label) == "晴间少云" and str(atmo.period) == "正午" and str(atmo.sun_source) == "sun" and sunny_light > 0.8 and float(atmo.rain) < 0.01 and not rain_mesh.visible and float(atmo.cloud_cover) < 0.25 and sunny_sky.b > sunny_sky.r and float(atmo.active_elevation_deg) > 55.0 and clock_label.text == "10:30 · 晴间少云", "light=%.3f elev=%.1f cloud=%.2f sky_top=%s" % [sunny_light, float(atmo.active_elevation_deg), float(atmo.cloud_cover), sunny_sky.to_html(false)])
+
+		# 6d) 14:00 午后多云
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 14.0}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		var cloudy_light := float(atmo.light_energy)
+		_st_check("time_1400_cloudy", absf(clock_hour - 14.0) < 0.01 and str(weather_state.label) == "多云" and str(atmo.period) == "午后" and float(atmo.cloud_cover) > 0.55 and float(atmo.cloud_cover) < 0.75 and float(atmo.rain) < 0.01 and not rain_mesh.visible and cloud_mesh.visible and cloudy_light < sunny_light - 0.12 and clock_label.text == "14:00 · 多云", "light=%.3f sunny=%.3f cloud=%.2f clouds_visible=%s" % [cloudy_light, sunny_light, float(atmo.cloud_cover), str(cloud_mesh.visible)])
+
+		# 6e) 17:00 傍晚阵雨：雨丝可见、天空压暗、地面湿润、路灯亮起
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 17.0}}) + "\n")
+		await get_tree().create_timer(2.0).timeout
+		var track_mat: StandardMaterial3D = mats["track_red"]
+		var base_track := Color.html(str(tuning.exterior.track_red))
+		var wet_dark: bool = track_mat.albedo_color.get_luminance() < base_track.get_luminance() * 0.82
+		var wet_smooth: bool = track_mat.roughness < float(mat_base_roughness["track_red"]) * 0.55
+		var lamp_ok: bool = float(atmo.lamp_factor) > 0.75 and lamp_lights[0].visible and (lamp_lights[0] as OmniLight3D).light_energy > 1.5 and lamp_lantern_mat.emission_energy_multiplier > 2.0
+		_st_check("time_1700_rain", absf(clock_hour - 17.0) < 0.01 and str(weather_state.label) == "阵雨" and str(atmo.period) == "傍晚" and float(atmo.rain) > 0.85 and rain_mesh.visible and float(atmo.light_energy) < 0.12 and float(atmo.cloud_cover) > 0.9 and float(atmo.fog_density) > 0.0025 and clock_label.text == "17:00 · 阵雨" and period_label.text.contains("雨强"), "clock='%s' sub='%s' rain=%.2f light=%.3f fog=%.4f rain_mesh=%s" % [clock_label.text, period_label.text, float(atmo.rain), float(atmo.light_energy), float(atmo.fog_density), str(rain_mesh.visible)])
+		_st_check("rain_wet_ground_materials", wetness > 0.72 and wet_dark and wet_smooth, "wetness=%.2f track_lum=%.3f base_lum=%.3f rough=%.2f base_rough=%.2f" % [wetness, track_mat.albedo_color.get_luminance(), base_track.get_luminance(), track_mat.roughness, float(mat_base_roughness["track_red"])])
+		_st_check("rain_lamps_and_windows_on", lamp_ok and (mats["bldg_window"] as StandardMaterial3D).emission_energy_multiplier > 0.5, "lamp_factor=%.2f lamp_energy=%.2f emission=%.2f window_emission=%.2f" % [float(atmo.lamp_factor), (lamp_lights[0] as OmniLight3D).light_energy, lamp_lantern_mat.emission_energy_multiplier, (mats["bldg_window"] as StandardMaterial3D).emission_energy_multiplier])
+
+		# 6f) 18:45 雨后晚霞：雨停、暖色地平线、地面仍湿、路灯/窗灯亮
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 18.75}}) + "\n")
+		await get_tree().create_timer(1.3).timeout
+		var sunset_hor: Color = atmo.sky_horizon
+		_st_check("time_1845_sunset_after_rain", absf(clock_hour - 18.75) < 0.01 and str(weather_state.label) == "阵雨转多云" and str(atmo.period) == "黄昏" and float(atmo.rain) < 0.03 and not rain_mesh.visible and str(atmo.sun_source) == "off" and float(atmo.light_energy) < 0.02 and sunset_hor.r > sunset_hor.b + 0.08 and float(atmo.lamp_factor) > 0.6 and clock_label.text == "18:45 · 阵雨转多云", "clock='%s' rain=%.2f source=%s light=%.3f horizon=%s lamp=%.2f" % [clock_label.text, float(atmo.rain), str(atmo.sun_source), float(atmo.light_energy), sunset_hor.to_html(false), float(atmo.lamp_factor)])
+		_st_check("sunset_after_rain_wet", wetness > 0.45 and wetness < 0.78, "wetness=%.2f target=%.2f" % [wetness, float(weather_state.wet_target)])
+
+		# 6g) 21:30 入夜：月亮为方向光、深蓝天空、路灯/窗灯、地面亮度可辨
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 21.5}}) + "\n")
+		await get_tree().create_timer(0.95).timeout
+		var night_col: Color = atmo.light_color
+		var night_sky: Color = atmo.sky_top
+		_st_check("time_2130_night", absf(clock_hour - 21.5) < 0.01 and str(weather_state.label) == "少云" and str(atmo.period) == "入夜" and str(atmo.sun_source) == "moon" and night_col.b > night_col.r and float(atmo.light_energy) > 0.18 and float(atmo.light_energy) < 0.5 and float(atmo.night_factor) > 0.95 and float(atmo.lamp_factor) > 0.95 and (lamp_lights[0] as OmniLight3D).light_energy > 2.0 and night_sky.get_luminance() < 0.11 and float(atmo.ambient_energy) > 0.3 and not rain_mesh.visible and clock_label.text == "21:30 · 少云", "clock='%s' source=%s light=%.3f color=%s sky_top=%s(lum=%.3f) ambient=%.2f lamp=%.2f" % [clock_label.text, str(atmo.sun_source), float(atmo.light_energy), night_col.to_html(false), night_sky.to_html(false), night_sky.get_luminance(), float(atmo.ambient_energy), float(atmo.lamp_factor)])
+
+		# 6h) 强制天气预览（固定 10:30 便于对比）：clear / rain / fog / overcast / partly_cloudy
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "clear"}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		var clear_light := float(atmo.light_energy)
+		var clear_fog := float(atmo.fog_density)
+		_st_check("forced_clear", str(weather_state.label) == "晴朗" and str(atmo.get("weather_mode", "")) == "clear" and bool(atmo.forced) and clear_light > 0.88 and float(atmo.rain) < 0.01 and float(atmo.cloud_cover) == 0.0 and not cloud_mesh.visible and not rain_mesh.visible and period_label.text.contains("强制天气") and clock_label.text == "10:30 · 晴朗", "light=%.3f cloud_cover=%.2f label='%s' sub='%s'" % [clear_light, float(atmo.cloud_cover), str(weather_state.label), period_label.text])
+
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "rain"}}) + "\n")
+		await get_tree().create_timer(2.1).timeout
+		var forced_rain_light := float(atmo.light_energy)
+		_st_check("forced_rain", str(weather_state.label) == "阵雨" and float(atmo.rain) > 0.85 and rain_mesh.visible and wetness > 0.72 and forced_rain_light < clear_light * 0.25 and clock_label.text == "10:30 · 阵雨" and period_label.text.contains("强制天气"), "rain=%.2f light=%.3f clear_light=%.3f wetness=%.2f label='%s'" % [float(atmo.rain), forced_rain_light, clear_light, wetness, clock_label.text])
+
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "fog"}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		_st_check("forced_fog", str(weather_state.label) == "薄雾" and float(atmo.rain) < 0.01 and not rain_mesh.visible and float(atmo.fog_density) > clear_fog + 0.0045 and cloud_mesh.visible and clock_label.text == "10:30 · 薄雾", "fog=%.4f clear_fog=%.4f rain_visible=%s label='%s'" % [float(atmo.fog_density), clear_fog, str(rain_mesh.visible), clock_label.text])
+
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "overcast"}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		var overcast_light := float(atmo.light_energy)
+		_st_check("forced_overcast", str(weather_state.label) == "阴天" and float(atmo.overcast) > 0.8 and float(atmo.rain) < 0.01 and not rain_mesh.visible and cloud_mesh.visible and overcast_light < clear_light * 0.6, "overcast=%.2f light=%.3f clear_light=%.3f label='%s'" % [float(atmo.overcast), overcast_light, clear_light, str(weather_state.label)])
+
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "partly_cloudy"}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		var partly_light := float(atmo.light_energy)
+		_st_check("forced_partly_cloudy", str(weather_state.label) == "多云" and float(atmo.cloud_cover) > 0.45 and float(atmo.cloud_cover) < 0.65 and float(atmo.rain) < 0.01 and partly_light > overcast_light + 0.2 and cloud_mesh.visible, "cloud=%.2f light=%.3f overcast_light=%.3f label='%s'" % [float(atmo.cloud_cover), partly_light, overcast_light, str(weather_state.label)])
+
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "rain", "rain_intensity_scale": 0.5}}) + "\n")
+		await get_tree().create_timer(1.35).timeout
+		_st_check("rain_intensity_scale", absf(float(atmo.rain) - 0.475) < 0.02 and rain_mesh.visible and str(weather_state.label) == "阵雨", "rain=%.3f expected=0.475 visible=%s" % [float(atmo.rain), str(rain_mesh.visible)])
+
+		# wet_ground=true 先淋湿，再 wet_ground=false 验证雨仍下但材质回干色
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "rain", "wet_ground": true}}) + "\n")
+		await get_tree().create_timer(1.95).timeout
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"override_hour": 10.5}, "weather": {"mode": "rain", "wet_ground": false}}) + "\n")
+		await get_tree().create_timer(2.0).timeout
+		var dry_track: StandardMaterial3D = mats["track_red"]
+		_st_check("wet_ground_toggle", wetness < 0.08 and float(atmo.rain) > 0.85 and rain_mesh.visible and _st_color_close(dry_track.albedo_color, base_track, 0.012) and absf(dry_track.roughness - float(mat_base_roughness["track_red"])) < 0.03, "wetness=%.3f rain=%.2f albedo=%s base=%s rough=%.3f base_rough=%.3f" % [wetness, float(atmo.rain), dry_track.albedo_color.to_html(false), base_track.to_html(false), dry_track.roughness, float(mat_base_roughness["track_red"])])
+
+		# 6i) time.enabled=false 静态 lighting 回退
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"enabled": false, "override_hour": 10.5}, "weather": {"mode": "clear"}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		var fb_top := Color.html(str(base_tuning.lighting.sky_top_color))
+		_st_check("time_disabled_static_fallback", (not bool(tuning.time.enabled)) and (not bool(atmo.time_enabled)) and absf(float(atmo.light_energy) - float(base_tuning.lighting.sun_energy)) < 0.006 and _st_color_close(atmo.sky_top, fb_top, 0.006) and str(atmo.sun_source) == "sun" and not rain_mesh.visible and float(atmo.lamp_factor) < 0.03 and clock_label.text == "10:30 · 晴朗", "light=%.3f static=%.3f sky_top=%s static_top=%s source=%s" % [float(atmo.light_energy), float(base_tuning.lighting.sun_energy), (atmo.sky_top as Color).to_html(false), fb_top.to_html(false), str(atmo.sun_source)])
+
+		# 6j) 热改 day_length_seconds 立即改变流速、不重置当前时刻
+		_write_text_abs(tuning_watch_path, original_text)
+		await get_tree().create_timer(0.85).timeout
+		_st_reset_clock_defaults()
+		await get_tree().create_timer(0.2).timeout
+		var h_len0 := clock_hour
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"day_length_seconds": 60.0}}) + "\n")
+		await get_tree().create_timer(0.9).timeout
+		var d_len := fposmod(clock_hour - h_len0, 24.0)
+		_st_check("hot_reload_day_length_live", absf(float(tuning.time.day_length_seconds) - 60.0) < 0.001 and d_len > 0.16 and d_len < 0.5 and runtime_override_hour < 0.0 and not clock_paused_runtime, "day_length=%.0fs delta=%.3fh from_hour=%.3f" % [float(tuning.time.day_length_seconds), d_len, h_len0])
+
+		# 6k) sync_system_clock 跟随系统本地时间
+		_write_text_abs(tuning_watch_path, original_text)
+		await get_tree().create_timer(0.85).timeout
+		_st_reset_clock_defaults()
+		_write_text_abs(tuning_watch_path, JSON.stringify({"time": {"sync_system_clock": true}}) + "\n")
+		await get_tree().create_timer(0.85).timeout
+		var sysdiff := absf(fposmod(clock_hour - _get_system_hour() + 12.0, 24.0) - 12.0)
+		_st_check("sync_system_clock", bool(tuning.time.sync_system_clock) and sysdiff < 0.012 and period_label.text.contains("跟随系统"), "clock=%.3f system=%.3f diff=%.4fh sub='%s'" % [clock_hour, _get_system_hour(), sysdiff, period_label.text])
+
+		# 恢复默认覆盖文件，重置时钟，再测主热加载（时钟不重置 + 旧功能保持）
+		_write_text_abs(tuning_watch_path, original_text)
+		await get_tree().create_timer(0.9).timeout
+		_st_reset_clock_defaults()
+		await get_tree().create_timer(0.25).timeout
+		var hour_pre_hot := clock_hour
 		var partial := {
 			"title": "三亚中学 · 体育馆互动原型 v0.1-dev · LIVE",
 			"exterior": {"gym_x": live_gym_x, "field_stripe_count": 16, "field_green_a": "#3f9a58", "field_green_b": "#286d37"},
@@ -2217,7 +3250,9 @@ func _run_selftest() -> void:
 		var w1 := _write_text_abs(tuning_watch_path, JSON.stringify(partial, "  ") + "\n")
 		await get_tree().create_timer(0.95).timeout
 		var ok_live: bool = w1 and is_equal_approx(float(tuning.lighting.sun_energy), 1.25) and is_equal_approx(float(tuning.exterior.gym_x), live_gym_x) and int(tuning.exterior.field_stripe_count) == 16 and stripe_nodes.size() == 16 and str(tuning.title).ends_with("LIVE") and live_toast_label.text.begins_with("LIVE RELOAD ✓") and memory_note_label.text.contains("热加载文案")
-		_st_check("hot_reload_valid", ok_live, "sun=%.2f gym_x=%.2f stripes=%d toast=%s notes_live=%s" % [float(tuning.lighting.sun_energy), float(tuning.exterior.gym_x), stripe_nodes.size(), live_toast_label.text, str(memory_note_label.text.contains("热加载文案"))])
+		_st_check("hot_reload_valid", ok_live, "cfg_sun=%.2f gym_x=%.2f stripes=%d toast=%s notes_live=%s" % [float(tuning.lighting.sun_energy), float(tuning.exterior.gym_x), stripe_nodes.size(), live_toast_label.text, str(memory_note_label.text.contains("热加载文案"))])
+		var d_hot := fposmod(clock_hour - hour_pre_hot, 24.0)
+		_st_check("hot_reload_preserves_clock", d_hot > 0.012 and d_hot < 0.09 and runtime_override_hour < 0.0 and not clock_paused_runtime, "hour %.3f→%.3f delta=%.4fh weather='%s'" % [hour_pre_hot, clock_hour, d_hot, str(weather_state.label)])
 		var shot_live := await _save_viewport_png(ProjectSettings.globalize_path("res://debug_capture/qa_live_reload.png"))
 		_st_check("hot_reload_toast_capture", shot_live.ok, "path=debug_capture/qa_live_reload.png")
 
@@ -2227,25 +3262,23 @@ func _run_selftest() -> void:
 		_write_text_abs(tuning_watch_path, "{ \"lighting\": { \"sun_energy\": 2.0, ")
 		await get_tree().create_timer(0.9).timeout
 		var ok_err: bool = live_error != "" and live_toast_label.text.begins_with("Live JSON error") and is_equal_approx(float(tuning.lighting.sun_energy), keep_sun) and is_equal_approx(float(tuning.exterior.gym_x), keep_gym) and str(tuning.title) == keep_title
-		_st_check("hot_reload_invalid_keeps_previous", ok_err, "error_count=%d live_error=%s sun_kept=%.2f" % [tuning_error_count, live_error, float(tuning.lighting.sun_energy)])
+		_st_check("hot_reload_invalid_keeps_previous", ok_err, "error_count=%d live_error=%s cfg_sun_kept=%.2f" % [tuning_error_count, live_error, float(tuning.lighting.sun_energy)])
 		var shot_err := await _save_viewport_png(ProjectSettings.globalize_path("res://debug_capture/qa_live_error.png"))
 		_st_check("hot_reload_error_toast_capture", shot_err.ok, "path=debug_capture/qa_live_error.png")
 
 		_write_text_abs(tuning_watch_path, JSON.stringify({"lighting": {"sun_energy": 2.0}, "exterior": {"not_a_real_key": 1}}) + "\n")
 		await get_tree().create_timer(0.9).timeout
 		var ok_unknown: bool = live_error.contains("未知键") and is_equal_approx(float(tuning.lighting.sun_energy), keep_sun)
-		_st_check("hot_reload_unknown_key_rejected", ok_unknown, "live_error=%s sun_kept=%.2f" % [live_error, float(tuning.lighting.sun_energy)])
+		_st_check("hot_reload_unknown_key_rejected", ok_unknown, "live_error=%s cfg_sun_kept=%.2f" % [live_error, float(tuning.lighting.sun_energy)])
 
 		_write_text_abs(tuning_watch_path, original_text)
 		await get_tree().create_timer(0.95).timeout
-		var ok_restore: bool = live_error == "" and is_equal_approx(float(tuning.lighting.sun_energy), float(base_tuning.lighting.sun_energy)) and str(tuning.title) == old_title and is_equal_approx(float(tuning.exterior.gym_x), base_gym_x) and memory_note_label.text == str(tuning.notes.exterior_text) and stripe_nodes.size() == int(tuning.exterior.field_stripe_count)
-		_st_check("hot_reload_restore", ok_restore, "sun=%.2f gym_x=%.2f title_restored=%s stripes=%d" % [float(tuning.lighting.sun_energy), float(tuning.exterior.gym_x), str(str(tuning.title) == old_title), stripe_nodes.size()])
+		var ok_restore: bool = live_error == "" and is_equal_approx(float(tuning.lighting.sun_energy), float(base_tuning.lighting.sun_energy)) and str(tuning.title) == old_title and is_equal_approx(float(tuning.exterior.gym_x), base_gym_x) and memory_note_label.text == str(tuning.notes.exterior_text) and stripe_nodes.size() == int(tuning.exterior.field_stripe_count) and bool(tuning.time.enabled)
+		_st_check("hot_reload_restore", ok_restore, "cfg_sun=%.2f gym_x=%.2f title_restored=%s stripes=%d time_enabled=%s" % [float(tuning.lighting.sun_energy), float(tuning.exterior.gym_x), str(str(tuning.title) == old_title), stripe_nodes.size(), str(bool(tuning.time.enabled))])
 		# 恢复后回到 P01 起始位，并等 LIVE RELOAD 提示约 2.4s 自动消失，再给 F12 截图一个干净画面
 		_set_start_pose("exterior")
 		await get_tree().create_timer(2.65).timeout
 		_st_check("live_toast_auto_hide", not live_toast_panel.visible, "toast_visible=%s after=2.65s" % str(live_toast_panel.visible))
-	else:
-		print("SELFTEST_SKIP hot_reload_file_test reason=no_override_tuning")
 
 	# 7) F12 截图 → debug_capture/current.png + toast
 	var cur_abs := ProjectSettings.globalize_path(SCREENSHOT_PATH)
@@ -2264,5 +3297,5 @@ func _run_selftest() -> void:
 	mouse_captured = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_update_ui_visibility()
-	print("SELFTEST_RESULT checks=%d failures=%d pid=%d reload_count=%d error_count=%d" % [selftest_checks, selftest_failures, OS.get_process_id(), tuning_reload_count, tuning_error_count])
+	print("SELFTEST_RESULT checks=%d failures=%d pid=%d reload_count=%d error_count=%d clock=%.3f weather=%s" % [selftest_checks, selftest_failures, OS.get_process_id(), tuning_reload_count, tuning_error_count, clock_hour, str(atmo.get("weather_label", ""))])
 	get_tree().quit(0 if selftest_failures == 0 else 1)

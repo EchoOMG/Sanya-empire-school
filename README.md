@@ -19,6 +19,7 @@
 - 第一人称在操场内走动，鼠标控制视角、WASD 移动、Shift 跑。
 - 按卫星图实测比例还原的**南北向田径场 / 草皮**与西侧偏南的**赭红格栅体育馆**。
 - 走到体育馆东侧正门按 **E** 进入**室内篮球馆**；按 E 返回操场。
+- **自动昼夜与天气随时间演变**：游戏内 24 小时循环，清晨薄雾 → 上午晴 → 午后多云 → 傍晚阵雨 → 雨后晚霞 → 蓝调 → 月夜；天空、太阳/月光、云、雨丝、雾、湿润地面和路灯随时刻平滑变化。
 - **实时热加载**：运行中修改 `game/live_tuning.json`，0.25 秒内画面直接变化，不中断游玩。
 - **F12 截图**：当前画面写到 `game/debug_capture/current.png`，方便截图反馈、迭代对照。
 - **回忆录骨架**：`Tab` 打开地点回忆卡；文案可热更新，为以后照片/文字上传留接口。
@@ -30,6 +31,12 @@
 进入馆内：
 
 ![游戏内景](docs/screenshots/game_interior.png)
+
+### 24 小时天气时间线
+
+![天气时间线](docs/screenshots/weather_timeline.png)
+
+默认 `16:00 · 阵雨` 开场，15 分钟走完游戏内 24 小时（1 小时≈37.5 秒）。右上 HUD 实时显示当前时刻与天气；`P` 暂停/继续时间，`[` / `]` 每次前后调 15 分钟，方便直接跳到日出、晚霞或夜景预览。
 
 ### 2. 体育馆完整模型 v0.4（外观全周 + 内馆）
 
@@ -82,6 +89,8 @@ godot --path game
 | Shift | 加速跑 |
 | E | 在体育馆东门附近进入内馆；内馆靠近出口返回操场 |
 | Tab | 打开 / 关闭当前地点的“回忆卡” |
+| P | 暂停 / 继续游戏内时钟 |
+| [ / ] | 时间倒退 / 前进 15 分钟（预览不同时段天气） |
 | 1 / 2 | 直接切到外景 / 内馆（调试） |
 | F5 | 手动重读 `live_tuning.json`（平时自动检测） |
 | F12 | 保存当前画面到 `game/debug_capture/current.png` |
@@ -96,8 +105,10 @@ godot --path game
 
 运行中的游戏每 0.25 秒检查一次 `game/live_tuning.json`。保存有效修改后，窗口内会显示 **`LIVE RELOAD ✓`**，画面即时更新；非法 JSON 不崩溃，会保留上一份有效配置并提示 `Live JSON error`。
 
-可实时修改的主要参数（完整 40 项见 [`game/README.md`](game/README.md) 与 [`game/tuning_schema.gd`](game/tuning_schema.gd)）：
+可实时修改的主要参数（完整 50 项见 [`game/README.md`](game/README.md) 与 [`game/tuning_schema.gd`](game/tuning_schema.gd)）：
 
+- **时间**：`time.enabled`、`start_hour`、`day_length_seconds`（默认900秒/24h）、`sync_system_clock`（可选跟随系统本地时间）、`paused`、`override_hour`（固定某时刻预览）、`show_clock`。
+- **天气**：`weather.mode = auto | clear | partly_cloudy | overcast | rain | fog`；`rain_intensity_scale`（0–2）、`wet_ground`。
 - **天文 / 大气**：太阳方位角、高度角、强度、色温、天空上下色、环境光、雾、曝光。
 - **颜色材质**：草皮明暗条纹、跑道红、白线、蓝球场、铺装、背景楼墙面。
 - **场景变换**：体育馆 X/Z 位置、水平朝向（yaw）、整体缩放（碰撞和入口判定同步变化）。
@@ -109,6 +120,20 @@ godot --path game
 
 ```json
 {
+  "time": {
+    "enabled": true,
+    "start_hour": 16.0,
+    "day_length_seconds": 900.0,
+    "sync_system_clock": false,
+    "paused": false,
+    "override_hour": -1.0,
+    "show_clock": true
+  },
+  "weather": {
+    "mode": "auto",
+    "rain_intensity_scale": 1.0,
+    "wet_ground": true
+  },
   "exterior": {
     "gym_x": -94.4,
     "gym_z": 13.5,
@@ -125,7 +150,7 @@ godot --path game
 }
 ```
 
-实时热更适用于灯光、材质颜色、参数、位置、文案等；**几何结构、模型文件、核心逻辑**的改动仍需要修改 Blender/Godot 源文件并重启。
+实时热更适用于昼夜天气、灯光、材质颜色、参数、位置、文案等；**几何结构、模型文件、核心逻辑**的改动仍需要修改 Blender/Godot 源文件并重启。
 
 完整说明、字段列表、自检方式与已知限制见 [`game/README.md`](game/README.md)。
 
@@ -163,7 +188,8 @@ godot --path game
 ├── tools/blender/              # 体育馆程序化建模脚本（Blender Python）
 ├── docs/
 │   ├── ACCURACY.md             # 精度等级、依据、假设与未建部分
-│   └── screenshots/            # 本项目渲染/游戏截图
+│   ├── ROADMAP.md              # 后续路线
+│   └── screenshots/            # 本项目渲染/游戏截图（含24h天气时间线）
 ├── LICENSE                     # MIT
 └── README.md
 ```

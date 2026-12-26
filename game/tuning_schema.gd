@@ -52,6 +52,20 @@ const SCHEMA := {
 		"show_hud": {"type": "bool", "default": true},
 		"hud_opacity": {"type": "float", "min": 0.1, "max": 1.0, "default": 1.0},
 	},
+	"time": {
+		"enabled": {"type": "bool", "default": true},
+		"start_hour": {"type": "float", "min": 0.0, "max": 23.999, "default": 16.0},
+		"day_length_seconds": {"type": "float", "min": 30.0, "max": 3600.0, "default": 900.0},
+		"sync_system_clock": {"type": "bool", "default": false},
+		"paused": {"type": "bool", "default": false},
+		"override_hour": {"type": "float", "min": -1.0, "max": 24.0, "default": -1.0},
+		"show_clock": {"type": "bool", "default": true},
+	},
+	"weather": {
+		"mode": {"type": "enum", "options": ["auto", "clear", "partly_cloudy", "overcast", "rain", "fog"], "default": "auto"},
+		"rain_intensity_scale": {"type": "float", "min": 0.0, "max": 2.0, "default": 1.0},
+		"wet_ground": {"type": "bool", "default": true},
+	},
 	"notes": {
 		"exterior_text": {"type": "string", "max_len": 800, "default": "赭红色的竖向格栅，把傍晚的阳光切成一条一条。记忆里的体育馆总是这样站在操场西边：跑步的脚步声、运动会广播里的名字，还有放学后迟迟不肯落下的篮球。\n\n这里将放你的照片与回忆……"},
 		"interior_text": {"type": "string", "max_len": 800, "default": "推开东侧的门，木地板还留着白天的温度。红色中圈、蓝色场边、头顶的钢桁架和一排排暖白的灯——在这里投进过的球、喊过的加油，都还没有散场。\n\n这里将放你的照片与回忆……"},
@@ -136,6 +150,13 @@ static func _check_leaf(value, spec: Dictionary, full: String) -> Dictionary:
 			if typeof(value) != TYPE_BOOL:
 				return {"ok": false, "error": full + " 必须是 true 或 false"}
 			return {"ok": true, "value": bool(value)}
+		"enum":
+			if typeof(value) != TYPE_STRING:
+				return {"ok": false, "error": full + " 必须是字符串，可选：" + ", ".join(PackedStringArray(spec.options))}
+			var sv: String = value
+			if not spec.options.has(sv):
+				return {"ok": false, "error": "%s 取值无效（可选：%s）" % [full, ", ".join(PackedStringArray(spec.options))]}
+			return {"ok": true, "value": sv}
 		"string":
 			if typeof(value) != TYPE_STRING:
 				return {"ok": false, "error": full + " 必须是字符串"}

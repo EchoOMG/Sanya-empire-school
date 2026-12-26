@@ -49,6 +49,20 @@
     "show_hud": true,
     "hud_opacity": 1.0
   },
+  "time": {
+    "enabled": true,
+    "start_hour": 16.0,
+    "day_length_seconds": 900.0,
+    "sync_system_clock": false,
+    "paused": false,
+    "override_hour": -1.0,
+    "show_clock": true
+  },
+  "weather": {
+    "mode": "auto",
+    "rain_intensity_scale": 1.0,
+    "wet_ground": true
+  },
   "notes": {
     "exterior_text": "赭红色的竖向格栅，把傍晚的阳光切成一条一条。记忆里的体育馆总是这样站在操场西边：跑步的脚步声、运动会广播里的名字，还有放学后迟迟不肯落下的篮球。\n\n这里将放你的照片与回忆……",
     "interior_text": "推开东侧的门，木地板还留着白天的温度。红色中圈、蓝色场边、头顶的钢桁架和一排排暖白的灯——在这里投进过的球、喊过的加油，都还没有散场。\n\n这里将放你的照片与回忆……"
