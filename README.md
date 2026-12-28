@@ -84,6 +84,10 @@
 
 - [`docs/classroom_reference_photos/`](docs/classroom_reference_photos/README.md)：仅收录 **1 张**经严格筛选与脱敏的高三(9)班教室白昼空室实拍（作者提供），仅作空间气氛与材质参考，非官方发布物、非测绘成果。因隐私保护，桌面、柜门标签位、右墙文化角、书架及讲台局部等多区域已作**不可逆块状马赛克**，遮挡区域不代表现场原貌；原始照片不发布，其余照片因含可辨人物、个人手写、内部通知信息等高敏感内容而不公开。授权与使用边界见该目录 README。
 
+<a href="docs/classroom_reference_photos/README.md"><img src="docs/classroom_reference_photos/classroom_01_empty_room_daylight.png" alt="2026届高三(9)班教室白昼空室实拍（脱敏版）" width="720"></a>
+
+*图注：这是仓库内唯一公开的脱敏空教室实拍选辑；局部块状马赛克为有意的隐私保护处理，原始照片不公开。*
+
 ---
 
 ## 快速开始
