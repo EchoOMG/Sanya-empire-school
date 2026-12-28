@@ -1,0 +1,97 @@
+# Sanya Campus Online - Caddy v2 gateway template (443 only; no port-80 listener).
+#
+# Production (public domain):
+#   1. DNS A/AAAA for the domain must point at this host.
+#   2. Export SITE_ADDRESS=<your.domain> (or https://<your.domain>) for Caddy.
+#   3. ECS security group: allow 443/tcp from the intended clients and restrict 22.
+#      Do NOT open 80/tcp. HTTP-01 is disabled; ACME uses TLS-ALPN-01 on 443.
+#   4. Only 127.0.0.1:8080 is the upstream; never publish it in the security group.
+#
+# Temporary IP / self-signed test mode (no domain): see the commented block at
+# the bottom. Clients must trust Caddy's local root CA, or the Godot dev build
+# must explicitly opt in to the self-signed certificate.
+{
+	# Never create an HTTP->HTTPS redirect listener on :80.
+	auto_https disable_redirects
+}
+
+# Shared backend proxy. Caddy has no trusted_proxies configured here, so its
+# default reverse_proxy behavior overwrites client-supplied X-Forwarded-* with
+# the real remote address. The relay trusts X-Forwarded-For only on loopback.
+(backend_proxy) {
+	reverse_proxy 127.0.0.1:8080 {
+		health_uri /api/healthz
+		health_interval 30s
+		health_timeout 2s
+	}
+}
+
+(sanya_site) {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		-Server
+	}
+
+	# JSON API (accounts, /api/healthz): WebSocket is not used here.
+	handle /api/* {
+		import backend_proxy
+	}
+
+	# Room relay WebSocket; Caddy's reverse_proxy handles Upgrade automatically.
+	handle /ws {
+		import backend_proxy
+	}
+
+	# Lightweight edge health check (Caddy itself), no upstream details exposed.
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Web game build. SPA fallback to index.html for client-side routes.
+	# Admin dashboard: copy admin_ui/index.html to /srv/sanya/www/admin/index.html
+	# and open https://<host>/admin/ (same-origin APIs + Cookie; no extra vhost).
+	handle {
+		root * /srv/sanya/www
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Access logs go to stderr, captured by journald under the distro Caddy unit.
+	# Rotate via journald; for a file instead use `output file /var/log/caddy/...`
+	# with roll_size/roll_keep options. Caddy redacts Cookie/Set-Cookie by default.
+	log {
+		output stderr
+		format json
+		level INFO
+	}
+}
+
+# ── Production mode (ACTIVE): public domain + automatic ACME via TLS-ALPN-01 ──
+# HTTP-01 is disabled so Caddy does not need to listen on port 80.
+{$SITE_ADDRESS} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	import sanya_site
+}
+
+# ── Temporary IP / self-signed mode (swap in when no domain is available) ────
+# 1) Comment out the `{$SITE_ADDRESS} { ... }` production block above.
+# 2) Uncomment this block. 3) Reload Caddy and use an https:// URL.
+# Clients must trust Caddy's internal root CA (or explicitly allow self-signed
+# certs in a temporary Godot test build). Never use this mode for real accounts.
+# 203.0.113.10 is a documentation placeholder; replace it with your own test host.
+#
+# https://203.0.113.10 {  # RFC 5737 documentation address placeholder
+# 	tls internal
+# 	import sanya_site
+# }

@@ -1,0 +1,50 @@
+[Unit]
+Description=Sanya Campus Online relay (accounts + room state relay)
+Documentation=file:/opt/sanya-relay/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sanya-relay
+Group=sanya-relay
+WorkingDirectory=/var/lib/sanya-relay
+EnvironmentFile=/etc/sanya-relay/env
+# Admin panel credentials (optional; disabled when absent) also come from this
+# root-owned env file. Prefer ADMIN_PASSWORD_HASH_B64 (no '$' characters).
+ExecStart=/opt/sanya-relay/sanya-relay
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+UMask=0077
+# Creates /var/lib/sanya-relay owned by sanya-relay:sanya-relay (mode 0750).
+StateDirectory=sanya-relay
+StateDirectoryMode=0750
+
+# --- Hardening (the relay only needs loopback TCP, stdout journal and its state dir) ---
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sanya-relay
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+# MemoryDenyWriteExecute is intentionally NOT enabled: the Go runtime is expected
+# to work under it, but pure-Go modernc SQLite + this Go version were not validated
+# against W^X seccomp here. Enable it only after a staging run of the real unit.
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="icon" href="data:,">
+<title>三亚中学校园在线 · 管理后台</title>
+<style>
+:root{
+  --bg:#040a16;
+  --bg-2:#07152b;
+  --panel:rgba(11,25,48,.74);
+  --panel-2:rgba(15,34,64,.82);
+  --panel-3:rgba(8,19,38,.9);
+  --stroke:rgba(125,190,255,.16);
+  --stroke-strong:rgba(125,211,252,.34);
+  --text:#eaf4ff;
+  --muted:#8ca8c9;
+  --faint:#5f7c9f;
+  --accent:#4fd1ff;
+  --accent-2:#4de3b5;
+  --accent-3:#8b9cff;
+  --danger:#ff6b7c;
+  --danger-2:#ff8b7a;
+  --warn:#ffc35c;
+  --ok:#4de3a3;
+  --radius:22px;
+  --font:"HarmonyOS Sans SC","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Cascadia Mono","JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;min-height:100vh;color:var(--text);font-family:var(--font);font-size:14px;line-height:1.55;
+  background:
+    radial-gradient(1100px 700px at 8% -8%,rgba(28,96,175,.38),transparent 60%),
+    radial-gradient(900px 620px at 96% 6%,rgba(31,128,140,.24),transparent 62%),
+    radial-gradient(900px 700px at 52% 112%,rgba(63,48,138,.24),transparent 64%),
+    linear-gradient(155deg,#040a16 0%,#07142a 48%,#050c1c 100%);
+  background-attachment:fixed;overflow-x:hidden;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.38;
+  background-image:linear-gradient(rgba(120,180,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(120,180,255,.06) 1px,transparent 1px);
+  background-size:48px 48px;
+  mask-image:radial-gradient(ellipse 92% 78% at 50% 24%,#000 18%,transparent 78%);
+  -webkit-mask-image:radial-gradient(ellipse 92% 78% at 50% 24%,#000 18%,transparent 78%);
+}
+button,input,textarea{font:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+::selection{background:rgba(79,209,255,.28)}
+.hidden{display:none !important}
+.muted{color:var(--muted)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ambient{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.orb{position:absolute;border-radius:50%;filter:blur(10px);opacity:.5;animation:float 16s ease-in-out infinite alternate}
+.orb-a{width:520px;height:520px;left:-180px;top:-220px;background:radial-gradient(circle,rgba(45,140,255,.34),transparent 68%)}
+.orb-b{width:460px;height:460px;right:-140px;top:20%;background:radial-gradient(circle,rgba(50,220,190,.2),transparent 68%);animation-delay:-6s}
+.orb-c{width:560px;height:560px;left:32%;bottom:-340px;background:radial-gradient(circle,rgba(125,100,255,.22),transparent 68%);animation-delay:-11s}
+@keyframes float{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(22px,26px,0) scale(1.06)}}
+.glass{
+  background:linear-gradient(160deg,rgba(15,34,64,.8),rgba(8,20,40,.72));
+  border:1px solid var(--stroke);
+  box-shadow:0 24px 60px rgba(0,4,14,.42),inset 0 1px 0 rgba(170,220,255,.07);
+  backdrop-filter:blur(18px) saturate(135%);
+  -webkit-backdrop-filter:blur(18px) saturate(135%);
+}
+.eyebrow{margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--accent);font-family:var(--mono);text-transform:uppercase}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:12px;
+  padding:9px 16px;font-weight:650;font-size:13.5px;letter-spacing:.01em;color:var(--text);
+  transition:transform .16s ease,box-shadow .2s ease,background .2s ease,border-color .2s ease,opacity .2s ease;
+  white-space:nowrap;user-select:none;
+}
+.btn:hover:not(:disabled){transform:translateY(-1px)}
+.btn:active:not(:disabled){transform:translateY(0)}
+.btn:disabled{opacity:.55}
+.btn:focus-visible,.seg-btn:focus-visible,.icon-btn:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn-primary{
+  color:#031422;font-weight:750;background:linear-gradient(120deg,#5fe0ff,#4bc8ff 48%,#54e3c1);
+  box-shadow:0 10px 26px rgba(67,196,255,.26),inset 0 1px 0 rgba(255,255,255,.45);
+}
+.btn-primary:hover:not(:disabled){box-shadow:0 14px 32px rgba(67,196,255,.36)}
+.btn-ghost{background:rgba(120,170,230,.07);border-color:rgba(140,190,245,.18);color:#c9dcf3}
+.btn-ghost:hover:not(:disabled){background:rgba(120,180,240,.14);border-color:rgba(140,200,255,.3)}
+.btn-secondary{background:rgba(79,209,255,.1);border-color:rgba(79,209,255,.26);color:#b9ecff}
+.btn-secondary:hover:not(:disabled){background:rgba(79,209,255,.17)}
+.btn-danger{background:linear-gradient(125deg,#ff657b,#f24762);color:#fff;box-shadow:0 10px 22px rgba(255,80,105,.22)}
+.btn-danger:hover:not(:disabled){box-shadow:0 14px 28px rgba(255,80,105,.32)}
+.btn-warning{background:linear-gradient(125deg,#ffc867,#ffae45);color:#2b1900;box-shadow:0 10px 22px rgba(255,180,70,.2)}
+.btn-success{background:linear-gradient(125deg,#54e6ad,#31c98f);color:#032219;box-shadow:0 10px 22px rgba(64,220,160,.2)}
+.btn-block{width:100%;padding:13px 18px;font-size:15px;border-radius:14px}
+.btn-sm{padding:6px 11px;font-size:12.5px;border-radius:9px;font-weight:650}
+.btn-kick{background:rgba(255,195,92,.09);border-color:rgba(255,195,92,.3);color:#ffdaa0}
+.btn-kick:hover:not(:disabled){background:rgba(255,195,92,.18)}
+.btn-ban{background:rgba(255,107,124,.11);border-color:rgba(255,107,124,.34);color:#ffb0ba}
+.btn-ban:hover:not(:disabled){background:rgba(255,107,124,.2);box-shadow:0 6px 16px rgba(255,90,110,.14)}
+.btn-unban{background:rgba(77,227,163,.11);border-color:rgba(77,227,163,.34);color:#a4f4d3}
+.btn-unban:hover:not(:disabled){background:rgba(77,227,163,.2);box-shadow:0 6px 16px rgba(60,220,160,.14)}
+.btn.is-loading{pointer-events:none;opacity:.72}
+.btn.is-loading::before{content:"";width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+.is-spinning svg{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* boot */
+.boot-screen{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--muted);letter-spacing:.04em}
+.boot-ring{width:42px;height:42px;border-radius:50%;border:2px solid rgba(79,209,255,.2);border-top-color:var(--accent);animation:spin .8s linear infinite;box-shadow:0 0 28px rgba(79,209,255,.16)}
+.boot-brand{font-size:13px;font-family:var(--mono);color:#b7dcf5}
+
+/* login */
+.login-shell{position:relative;z-index:1;min-height:100vh;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.82fr);align-items:center;gap:36px;max-width:1120px;margin:0 auto;padding:40px 28px}
+.login-card{padding:44px 44px 32px;border-radius:28px;position:relative;overflow:hidden}
+.login-card::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,var(--accent),var(--accent-2),transparent);opacity:.8}
+.brand-line{display:flex;align-items:center;gap:10px;font-size:11.5px;font-family:var(--mono);letter-spacing:.15em;color:#82c7e8;margin-bottom:26px}
+.brand-mark{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:12px;color:#062033;background:linear-gradient(135deg,#65e4ff,#4fd0ff 48%,#57e1be);box-shadow:0 8px 20px rgba(70,204,255,.25),inset 0 1px 0 rgba(255,255,255,.5);flex:0 0 auto}
+.brand-mark svg{width:22px;height:22px}
+.login-title{margin:0;font-size:clamp(30px,3.4vw,42px);line-height:1.2;letter-spacing:.01em;font-weight:760}
+.login-title-accent{display:block;margin-top:5px;background:linear-gradient(92deg,#e7f7ff 10%,#72dcff 58%,#62e6c2);-webkit-background-clip:text;background-clip:text;color:transparent}
+.login-desc{margin:16px 0 28px;color:var(--muted);font-size:14px;line-height:1.8;max-width:420px}
+.field-label{display:flex;justify-content:space-between;align-items:center;margin:16px 0 7px;font-size:12.5px;font-weight:650;color:#bdd2ea;letter-spacing:.03em}
+.input-wrap{position:relative;display:flex;align-items:center}
+.input-wrap .field-icon{position:absolute;left:15px;width:17px;height:17px;color:#6e97bd;pointer-events:none}
+.input-wrap input{
+  width:100%;height:50px;border-radius:13px;border:1px solid rgba(130,185,240,.2);background:rgba(4,13,28,.62);color:var(--text);
+  padding:0 15px 0 44px;font-size:14.5px;transition:border-color .2s ease,box-shadow .2s ease,background .2s ease;
+}
+.input-wrap input::placeholder{color:#57718f}
+.input-wrap input:hover{border-color:rgba(130,195,250,.34)}
+.input-wrap input:focus{outline:none;border-color:rgba(79,209,255,.7);box-shadow:0 0 0 4px rgba(79,209,255,.11);background:rgba(4,13,28,.82)}
+.form-error{margin:12px 0 0;color:#ff9ca8;font-size:13px;line-height:1.6;display:flex;align-items:flex-start;gap:7px}
+.form-error::before{content:"!";display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:16px;height:16px;margin-top:2px;border-radius:50%;background:rgba(255,107,124,.18);color:#ff97a4;font-size:11px;font-weight:800}
+.login-submit{margin-top:22px}
+.login-foot{margin-top:24px;padding-top:18px;border-top:1px solid rgba(130,185,240,.12);color:var(--faint);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.login-foot span{display:inline-flex;align-items:center;gap:6px}
+.login-foot i{width:5px;height:5px;border-radius:50%;background:#4fd1ff;display:inline-block;opacity:.7}
+.login-side{display:flex;flex-direction:column;gap:16px}
+.side-visual{border-radius:28px;padding:30px 28px 25px;position:relative;overflow:hidden;min-height:420px;display:flex;flex-direction:column;justify-content:space-between}
+.side-visual::after{content:"";position:absolute;width:300px;height:300px;right:-110px;top:-120px;border-radius:50%;background:radial-gradient(circle,rgba(79,209,255,.24),transparent 66%);pointer-events:none}
+.side-top{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center}
+.pill-live{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:999px;background:rgba(77,227,163,.1);border:1px solid rgba(77,227,163,.24);font-size:11.5px;color:#a7f3d6;letter-spacing:.06em}
+.pulse-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(77,227,163,.5);animation:pulse 2.2s ease-out infinite;flex:0 0 auto}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(77,227,163,.48)}70%{box-shadow:0 0 0 8px rgba(77,227,163,0)}100%{box-shadow:0 0 0 0 rgba(77,227,163,0)}}
+.side-visual h2{position:relative;z-index:1;margin:36px 0 10px;font-size:26px;line-height:1.35;font-weight:720;letter-spacing:.01em}
+.side-visual p{position:relative;z-index:1;margin:0;color:var(--muted);line-height:1.8;font-size:13.5px;max-width:360px}
+.radar{position:relative;z-index:1;width:150px;height:150px;margin:8px auto 16px;display:flex;align-items:center;justify-content:center}
+.radar-ring{position:absolute;border-radius:50%;border:1px solid rgba(92,205,255,.24)}
+.radar-ring.r1{inset:0;animation:spin 16s linear infinite}
+.radar-ring.r1::before{content:"";position:absolute;left:50%;top:-3px;width:6px;height:6px;border-radius:50%;background:#62ddff;box-shadow:0 0 12px #62ddff;transform:translateX(-50%)}
+.radar-ring.r2{inset:22px;border-color:rgba(92,205,255,.18)}
+.radar-ring.r3{inset:45px;border-color:rgba(92,205,255,.26);background:radial-gradient(circle,rgba(79,209,255,.12),transparent 70%)}
+.radar-core{width:46px;height:46px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,rgba(79,209,255,.25),rgba(79,227,180,.14));border:1px solid rgba(125,225,255,.32);color:#c9f4ff;box-shadow:0 0 32px rgba(79,209,255,.2)}
+.radar-core svg{width:24px;height:24px}
+.side-metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;position:relative;z-index:1}
+.side-metric{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;background:rgba(4,13,28,.42);border:1px solid rgba(125,190,255,.11);font-size:12px;color:#bfd7ee}
+.side-metric b{display:block;font-size:12.5px;color:#e8f6ff;font-weight:650}
+.side-metric span.dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+.side-note{padding:15px 17px;border-radius:18px;background:rgba(8,20,40,.5);border:1px solid rgba(125,190,255,.1);color:var(--muted);font-size:12px;line-height:1.8}
+.side-note strong{color:#d5eaff;font-weight:650}
+
+/* app shell */
+.app{position:relative;z-index:1;min-height:100vh}
+.topbar{
+  position:sticky;top:12px;z-index:15;display:flex;align-items:center;justify-content:space-between;gap:18px;
+  max-width:1440px;width:calc(100% - 32px);margin:16px auto 0;padding:12px 16px 12px 18px;border-radius:20px;
+  background:linear-gradient(120deg,rgba(11,27,52,.9),rgba(7,19,39,.82));
+}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand-text{display:flex;flex-direction:column;min-width:0}
+.brand-title{font-weight:740;font-size:16.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand-sub{font-size:10.5px;letter-spacing:.14em;color:#6f9bbf;font-family:var(--mono);margin-top:1px}
+.topbar-right{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.live-chip{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;font-size:12px;color:#a9e9d6;background:rgba(77,227,163,.07);border:1px solid rgba(77,227,163,.18)}
+.admin-chip{display:inline-flex;align-items:center;gap:8px;padding:5px 11px 5px 6px;border-radius:999px;background:rgba(120,175,235,.09);border:1px solid rgba(130,190,245,.17);font-size:12.5px;color:#d4e8fa;font-weight:600}
+.avatar{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#4fd1ff,#687bff);color:#031522;font-weight:800;font-size:12px;font-family:var(--mono)}
+.content{max-width:1440px;margin:0 auto;padding:30px 24px 38px}
+.connection-banner{max-width:1440px;margin:16px auto -8px;padding:10px 16px;border-radius:12px;border:1px solid rgba(255,195,92,.3);background:rgba(255,195,92,.08);color:#ffda9d;font-size:13px;width:calc(100% - 48px)}
+.hero-row{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:20px}
+.hero-row h2{margin:0;font-size:25px;line-height:1.3;font-weight:730;letter-spacing:.01em}
+.hero-sub{margin:5px 0 0;color:var(--muted);font-size:13px}
+.refresh-area{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.last-updated{font-size:12px;color:var(--faint);font-family:var(--mono);white-space:nowrap}
+.stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:18px}
+.stat-card{position:relative;border-radius:20px;padding:19px 19px 16px;overflow:hidden;min-height:148px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .2s ease,border-color .2s ease}
+.stat-card:hover{transform:translateY(-2px);border-color:var(--stroke-strong)}
+.stat-card::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,var(--tone),transparent 82%);opacity:.8}
+.stat-card::after{content:"";position:absolute;right:-36px;top:-48px;width:130px;height:130px;border-radius:50%;background:radial-gradient(circle,var(--tone-soft),transparent 68%);pointer-events:none}
+.stat-card.tone-blue{--tone:#4fd1ff;--tone-soft:rgba(79,209,255,.2);--tone-bg:rgba(79,209,255,.11)}
+.stat-card.tone-green{--tone:#4de3a3;--tone-soft:rgba(77,227,163,.17);--tone-bg:rgba(77,227,163,.1)}
+.stat-card.tone-violet{--tone:#9b9cff;--tone-soft:rgba(130,130,255,.19);--tone-bg:rgba(139,140,255,.11)}
+.stat-card.tone-red{--tone:#ff7c8d;--tone-soft:rgba(255,110,130,.18);--tone-bg:rgba(255,110,130,.11)}
+.stat-top{display:flex;align-items:center;justify-content:space-between;gap:10px;position:relative;z-index:1}
+.stat-label{font-size:12.5px;color:#a9c3de;font-weight:600;letter-spacing:.02em}
+.stat-icon{width:34px;height:34px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;background:var(--tone-bg);color:var(--tone);border:1px solid color-mix(in srgb,var(--tone) 24%,transparent)}
+.stat-icon svg{width:18px;height:18px}
+.stat-value{font-family:var(--mono);font-size:38px;line-height:1;font-weight:700;letter-spacing:-.03em;color:#f1f9ff;position:relative;z-index:1;margin:10px 0 6px;font-variant-numeric:tabular-nums}
+.stat-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px;position:relative;z-index:1}
+.stat-live{display:inline-flex;align-items:center;gap:5px;color:var(--tone);font-size:11px;font-family:var(--mono);letter-spacing:.04em}
+.stat-live i{width:5px;height:5px;border-radius:50%;background:currentColor;display:inline-block}
+.panel{border-radius:var(--radius);margin-bottom:18px;overflow:hidden}
+.panel-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:20px 22px 16px;flex-wrap:wrap}
+.panel-head h3{margin:0;font-size:17px;font-weight:720;letter-spacing:.01em}
+.panel-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.search-wrap{position:relative;display:flex;align-items:center}
+.search-wrap svg{position:absolute;left:11px;width:15px;height:15px;color:#6f96b8;pointer-events:none}
+.search-wrap input{
+  width:228px;height:36px;border-radius:10px;border:1px solid rgba(130,185,240,.18);background:rgba(4,13,28,.55);color:var(--text);
+  padding:0 11px 0 33px;font-size:12.5px;transition:border-color .2s ease,box-shadow .2s ease;appearance:none;-webkit-appearance:none;
+}
+.search-wrap input::placeholder{color:#5e7b9b}
+.search-wrap input:focus{outline:none;border-color:rgba(79,209,255,.58);box-shadow:0 0 0 3px rgba(79,209,255,.1)}
+.segmented{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:11px;background:rgba(4,13,28,.58);border:1px solid rgba(130,185,240,.14)}
+.seg-btn{border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:600;padding:6px 11px;border-radius:8px;transition:background .18s ease,color .18s ease;white-space:nowrap}
+.seg-btn:hover{color:#d8edff}
+.seg-btn.active{color:#06182a;background:linear-gradient(120deg,#6bdcff,#5fe1c3);box-shadow:0 3px 10px rgba(79,209,255,.16)}
+.table-wrap{position:relative;overflow-x:auto;border-top:1px solid rgba(130,185,240,.09);border-bottom:1px solid rgba(130,185,240,.09);scrollbar-color:rgba(91,156,207,.4) transparent;scrollbar-width:thin}
+.table-wrap::-webkit-scrollbar{height:8px}
+.table-wrap::-webkit-scrollbar-thumb{background:rgba(91,156,207,.35);border-radius:99px}
+.data-table{width:100%;border-collapse:collapse;text-align:left}
+.users-table{min-width:1040px}
+.audit-table{min-width:820px}
+.data-table th{
+  position:static;padding:11px 14px;font-size:11px;font-weight:650;letter-spacing:.08em;color:#7f9cbc;text-transform:uppercase;background:rgba(4,13,28,.35);white-space:nowrap;
+}
+.data-table th:first-child,.data-table td:first-child{padding-left:22px}
+.data-table th:last-child,.data-table td:last-child{padding-right:22px}
+.data-table td{padding:13px 14px;border-top:1px solid rgba(130,185,240,.075);vertical-align:middle;font-size:13px}
+.data-table tbody tr{transition:background .16s ease}
+.data-table tbody tr:hover{background:rgba(79,209,255,.045)}
+.data-table tbody tr:first-child td{border-top:0}
+.cell-id{font-family:var(--mono);font-size:12px;color:#7f9db9;white-space:nowrap}
+.user-cell{display:flex;align-items:center;gap:10px;min-width:150px}
+.user-avatar{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono);font-weight:700;font-size:12px;flex:0 0 auto;border:1px solid rgba(255,255,255,.1)}
+.av-0{background:rgba(79,209,255,.13);color:#8be5ff}.av-1{background:rgba(139,156,255,.14);color:#b9c1ff}.av-2{background:rgba(77,227,163,.12);color:#94f0cd}.av-3{background:rgba(255,195,92,.12);color:#ffda9c}.av-4{background:rgba(255,119,145,.12);color:#ffa5b3}
+.user-name{font-weight:670;color:#e9f4ff;font-size:13.5px;max-width:220px;overflow-wrap:anywhere}
+.time-block{display:flex;flex-direction:column;gap:1px;white-space:nowrap}
+.time-main{font-family:var(--mono);font-size:12px;color:#c1d9ee;letter-spacing:-.01em}
+.time-sub{font-family:var(--mono);font-size:10.5px;color:#6988a7}
+.never{color:#617e9b;font-size:12px}
+.status-online{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.online-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:#4de3a3;box-shadow:0 0 0 3px rgba(77,227,163,.12),0 0 10px rgba(77,227,163,.55)}
+.online-dot.off{background:#546c86;box-shadow:none}
+.online-text{font-size:12.5px;font-weight:650;color:#9df1d1}
+.online-text.off{color:#7f97b2;font-weight:500}
+.mini-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;font-family:var(--mono);font-size:10.5px;border:1px solid rgba(130,185,240,.15);background:rgba(120,170,230,.07);color:#9cb9d7;white-space:nowrap}
+.mini-badge.room{color:#c4c9ff;border-color:rgba(139,156,255,.22);background:rgba(139,156,255,.09)}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:7px;font-size:11.5px;font-weight:650;white-space:nowrap;border:1px solid transparent}
+.badge::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.badge-ok{color:#9cf0d0;background:rgba(77,227,163,.09);border-color:rgba(77,227,163,.2)}
+.badge-danger{color:#ffacb7;background:rgba(255,107,124,.11);border-color:rgba(255,107,124,.26)}
+.badge-warn{color:#ffd897;background:rgba(255,195,92,.1);border-color:rgba(255,195,92,.24)}
+.status-detail{margin-top:5px;max-width:270px}
+.ban-reason{color:#ffb6c0;font-size:12px;line-height:1.5;overflow-wrap:anywhere;word-break:break-word}
+.ban-meta{color:#7892ae;font-size:10.5px;margin-top:2px;line-height:1.5;overflow-wrap:anywhere}
+.normal-note{color:#5d7997;font-size:11.5px}
+.col-actions{width:170px}
+.action-group{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.panel-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 22px 14px;color:var(--faint);font-size:12px}
+.legend{display:inline-flex;align-items:center;gap:7px}
+.panel-head .muted{font-size:12px}
+.audit-table td{padding-top:11px;padding-bottom:11px}
+.audit-action{display:inline-flex;align-items:center;padding:3px 9px;border-radius:7px;font-size:11.5px;font-weight:650;border:1px solid transparent}
+.action-kick{color:#ffe0ab;background:rgba(255,195,92,.09);border-color:rgba(255,195,92,.22)}
+.action-ban{color:#ffb2bd;background:rgba(255,107,124,.1);border-color:rgba(255,107,124,.24)}
+.action-unban{color:#a4f2d3;background:rgba(77,227,163,.09);border-color:rgba(77,227,163,.2)}
+.audit-target{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.audit-target b{font-weight:640;color:#e2f0fd}
+.audit-target span{font-family:var(--mono);font-size:11px;color:#6d8ca9}
+.audit-reason{color:#c1d6eb;font-size:12.5px;line-height:1.55;max-width:400px;overflow-wrap:anywhere;word-break:break-word}
+.audit-reason.none{color:#5e7b98}
+.audit-admin{color:#b7d1ea;font-size:12.5px;white-space:nowrap}
+.empty-state{padding:42px 20px 46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;color:var(--muted);text-align:center}
+.empty-icon{width:46px;height:46px;border-radius:15px;display:inline-flex;align-items:center;justify-content:center;background:rgba(120,170,230,.08);border:1px solid rgba(130,190,245,.14);color:#7ea8cd;margin-bottom:4px}
+.empty-icon svg{width:22px;height:22px}
+.empty-state strong{color:#caddf1;font-size:13.5px;font-weight:650}
+.empty-state span{font-size:12px;color:#708ca9}
+.table-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--muted);background:rgba(6,16,33,.68);backdrop-filter:blur(2px);font-size:13px;min-height:120px}
+.table-loading .spinner{width:18px;height:18px;border-radius:50%;border:2px solid rgba(79,209,255,.22);border-top-color:var(--accent);animation:spin .8s linear infinite}
+.page-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:6px 4px 0;color:#587593;font-size:11.5px;letter-spacing:.02em}
+
+/* modal */
+.modal-backdrop{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(2,7,16,.72);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);animation:fadeIn .18s ease}
+.modal{width:min(520px,100%);border-radius:24px;padding:26px 26px 22px;background:linear-gradient(160deg,rgba(17,38,70,.98),rgba(7,19,39,.98));box-shadow:0 32px 80px rgba(0,2,10,.65),inset 0 1px 0 rgba(180,225,255,.09);animation:modalIn .22s cubic-bezier(.2,.8,.2,1)}
+.modal-head{display:flex;align-items:flex-start;gap:13px;margin-bottom:16px}
+.modal-icon{width:42px;height:42px;border-radius:13px;display:flex;align-items:center;justify-content:center;flex:0 0 auto;font-family:var(--mono);font-size:19px;font-weight:800;border:1px solid transparent}
+.modal-icon.tone-kick{color:#ffe0a8;background:rgba(255,195,92,.12);border-color:rgba(255,195,92,.26)}
+.modal-icon.tone-ban{color:#ffb0bc;background:rgba(255,107,124,.12);border-color:rgba(255,107,124,.27)}
+.modal-icon.tone-unban{color:#9ff0cf;background:rgba(77,227,163,.11);border-color:rgba(77,227,163,.24)}
+.modal-head-text{flex:1;min-width:0}
+.modal-head h3{margin:0;font-size:19px;font-weight:730;letter-spacing:.01em}
+.icon-btn{border:1px solid rgba(130,185,240,.14);background:rgba(120,170,230,.06);color:#9bb9d7;width:30px;height:30px;border-radius:9px;font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;transition:background .18s ease,color .18s ease}
+.icon-btn:hover:not(:disabled){background:rgba(120,170,230,.15);color:#e4f2ff}
+.modal-target{margin:0 0 10px;padding:10px 13px;border-radius:11px;background:rgba(4,13,28,.45);border:1px solid rgba(130,185,240,.11);font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.modal-target strong{color:#edf7ff;font-weight:680;margin-left:4px}
+.modal-target .muted{font-family:var(--mono);font-size:11.5px;margin-left:5px}
+.modal-impact{margin:0 0 16px;color:#c4d8ec;font-size:13px;line-height:1.75}
+.modal label{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#bdd3ea;font-weight:650;margin-bottom:7px}
+.modal label .muted{font-weight:400;font-size:11.5px}
+.modal textarea{width:100%;min-height:84px;resize:vertical;border-radius:12px;border:1px solid rgba(130,185,240,.2);background:rgba(4,13,28,.6);color:var(--text);padding:10px 12px;font-size:13px;line-height:1.6;transition:border-color .2s ease,box-shadow .2s ease}
+.modal textarea::placeholder{color:#5c7897}
+.modal textarea:focus{outline:none;border-color:rgba(79,209,255,.62);box-shadow:0 0 0 3px rgba(79,209,255,.1)}
+.modal textarea:disabled{opacity:.6}
+.modal-meta{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:6px;min-height:22px}
+.modal-meta .form-error{margin:0;font-size:12px}
+.reason-count{font-family:var(--mono);font-size:11px;color:#6d8aa8;flex:0 0 auto}
+.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:16px}
+.modal-actions .btn{padding:9px 18px;min-width:88px}
+body.modal-open{overflow:hidden}
+
+/* toast */
+.toast-stack{position:fixed;right:20px;bottom:20px;z-index:60;display:flex;flex-direction:column;gap:9px;align-items:flex-end;pointer-events:none;max-width:calc(100vw - 32px)}
+.toast{display:flex;align-items:flex-start;gap:9px;padding:11px 14px;border-radius:12px;background:rgba(10,25,48,.96);border:1px solid rgba(130,185,240,.2);box-shadow:0 14px 34px rgba(0,4,14,.45);color:#dcecff;font-size:13px;line-height:1.55;max-width:390px;animation:toastIn .24s ease;pointer-events:auto;overflow-wrap:anywhere}
+.toast.out{animation:toastOut .22s ease forwards}
+.toast-dot{width:7px;height:7px;border-radius:50%;margin-top:7px;flex:0 0 auto;background:#62d7ff;box-shadow:0 0 10px rgba(98,215,255,.5)}
+.toast-success{border-color:rgba(77,227,163,.28)}.toast-success .toast-dot{background:var(--ok);box-shadow:0 0 10px rgba(77,227,163,.5)}
+.toast-error{border-color:rgba(255,107,124,.34)}.toast-error .toast-dot{background:var(--danger);box-shadow:0 0 10px rgba(255,107,124,.5)}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes modalIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes toastOut{to{opacity:0;transform:translateY(6px)}}
+
+@media (max-width:1120px){
+  .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .login-shell{grid-template-columns:minmax(0,1fr) minmax(0,.78fr);gap:22px;padding:30px 20px}
+  .login-card{padding:36px 32px 28px}
+  .side-visual{padding:24px 21px}
+  .live-chip{display:none}
+}
+@media (max-width:860px){
+  .login-shell{grid-template-columns:minmax(0,1fr);max-width:560px;padding:24px 16px}
+  .login-side{display:none}
+  .login-card{padding:32px 24px 26px;border-radius:24px}
+  .topbar{top:8px;margin-top:10px;width:calc(100% - 20px);padding:10px 12px;border-radius:16px}
+  .brand-sub{display:none}
+  .brand-title{font-size:14.5px;max-width:46vw}
+  .admin-chip{padding-right:8px}
+  .content{padding:22px 16px 30px}
+  .connection-banner{width:calc(100% - 32px)}
+  .hero-row{align-items:flex-start;flex-direction:column;gap:12px}
+  .refresh-area{justify-content:flex-start}
+  .panel-head{align-items:flex-start;flex-direction:column}
+  .panel-tools{width:100%}
+  .search-wrap{flex:1 1 200px}
+  .search-wrap input{width:100%}
+  .segmented{max-width:100%;overflow-x:auto}
+  .stat-value{font-size:34px}
+}
+@media (max-width:540px){
+  .topbar{gap:6px;padding:8px 9px}
+  .brand{gap:8px}
+  .brand-mark{width:32px;height:32px;border-radius:10px}
+  .brand-mark svg{width:18px;height:18px}
+  .brand-title{font-size:12px;max-width:43vw;white-space:normal;line-height:1.25;overflow:visible;text-overflow:clip}
+  .brand-sub{font-size:9px;letter-spacing:.06em}
+  .topbar-right{gap:5px}
+  .admin-chip{padding:4px 7px 4px 4px;font-size:11px;gap:5px}
+  .avatar{width:22px;height:22px;font-size:10px}
+  .admin-chip #admin-name{max-width:46px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #logout-btn{padding:6px 9px;font-size:12px}
+  .stats-grid{gap:10px}
+  .stat-card{padding:15px 14px 13px;min-height:128px;border-radius:16px}
+  .stat-label{font-size:11.5px}
+  .stat-icon{width:29px;height:29px;border-radius:9px}
+  .stat-value{font-size:30px}
+  .stat-meta{font-size:11px}
+  .stat-live{display:none}
+  .panel{border-radius:18px}
+  .panel-head{padding:17px 16px 13px}
+  .panel-foot{padding:11px 16px 12px}
+  .data-table th:first-child,.data-table td:first-child{padding-left:16px}
+  .data-table th:last-child,.data-table td:last-child{padding-right:16px}
+  .modal{padding:21px 18px 18px;border-radius:20px}
+  .toast-stack{right:12px;bottom:12px}
+  .login-foot{font-size:11px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+}
+</style>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"><div class="orb orb-a"></div><div class="orb orb-b"></div><div class="orb orb-c"></div></div>
+
+<div id="boot" class="boot-screen" role="status">
+  <div class="boot-ring"></div>
+  <div class="boot-brand">RELAY CONTROL · 正在验证管理员会话</div>
+</div>
+
+<main id="login-view" class="login-shell hidden">
+  <section class="login-card glass" aria-labelledby="login-heading">
+    <div class="brand-line">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-2.9 8.2-7 10-4.1-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span>
+      <span>RELAY CONTROL · v0.2.0</span>
+    </div>
+    <h1 id="login-heading" class="login-title">三亚中学校园在线<span class="login-title-accent">管理后台</span></h1>
+    <p class="login-desc">管理玩家账号、实时连接与房间状态。登录状态仅保存在安全的 HttpOnly Cookie 中，页面不会存储你的密码或会话令牌。</p>
+    <form id="login-form" novalidate>
+      <label class="field-label" for="login-username">管理员账号</label>
+      <div class="input-wrap">
+        <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.7-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/></svg>
+        <input id="login-username" name="username" type="text" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入管理员账号" required>
+      </div>
+      <label class="field-label" for="login-password">密码</label>
+      <div class="input-wrap">
+        <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none"/></svg>
+        <input id="login-password" name="password" type="password" maxlength="256" autocomplete="current-password" placeholder="输入管理员密码" required>
+      </div>
+      <p id="login-error" class="form-error hidden" role="alert"></p>
+      <button id="login-submit" type="submit" class="btn btn-primary btn-block login-submit">进入管理后台 <span aria-hidden="true">→</span></button>
+    </form>
+    <div class="login-foot">
+      <span><i></i>仅限授权管理员</span>
+      <span><i></i>管理操作全程审计</span>
+      <span><i></i>会话到期自动退出</span>
+    </div>
+  </section>
+  <aside class="login-side" aria-label="系统特性">
+    <div class="side-visual glass">
+      <div class="side-top"><span class="pill-live"><span class="pulse-dot"></span>RELAY ONLINE</span><span class="muted mono" style="font-size:11px">SESSION SECURED</span></div>
+      <div>
+        <div class="radar" aria-hidden="true">
+          <div class="radar-ring r1"></div><div class="radar-ring r2"></div><div class="radar-ring r3"></div>
+          <div class="radar-core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-2.9 8.2-7 10-4.1-1.8-7-5.5-7-10V6l7-3z"/><path d="M12 8v4l2.5 1.5"/></svg></div>
+        </div>
+        <h2>稳定中继，<br>清晰掌控。</h2>
+        <p>实时查看在线人数与房间动态，快速处理异常账号，让校园在线环境保持有序。</p>
+      </div>
+      <div class="side-metrics">
+        <div class="side-metric"><span class="dot" style="background:#4fd1ff"></span><span><b>实时在线监控</b>2 秒自动同步</span></div>
+        <div class="side-metric"><span class="dot" style="background:#4de3a3"></span><span><b>独立管理会话</b>与玩家账号隔离</span></div>
+        <div class="side-metric"><span class="dot" style="background:#9b9cff"></span><span><b>踢出 / 封禁 / 解封</b>即时生效</span></div>
+        <div class="side-metric"><span class="dot" style="background:#ffc35c"></span><span><b>管理操作审计</b>全程可追溯</span></div>
+      </div>
+    </div>
+    <div class="side-note"><strong>安全提示</strong>　管理员会话默认 30 分钟无操作自动过期，且最长不超过 8 小时。离开设备前请点击右上角“退出”。</div>
+  </aside>
+</main>
+
+<div id="app-view" class="app hidden">
+  <header class="topbar glass">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-2.9 8.2-7 10-4.1-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span>
+      <div class="brand-text">
+        <span class="brand-title">三亚中学校园在线 · 管理后台</span>
+        <span class="brand-sub">CAMPUS RELAY CONTROL / v0.2.0</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="live-chip"><span class="pulse-dot"></span>实时监控</span>
+      <span class="admin-chip"><span id="admin-avatar" class="avatar">A</span><span id="admin-name">管理员</span></span>
+      <button id="logout-btn" type="button" class="btn btn-ghost btn-sm">退出</button>
+    </div>
+  </header>
+  <div id="poll-banner" class="connection-banner hidden" role="status"></div>
+  <main class="content">
+    <section class="hero-row">
+      <div>
+        <p class="eyebrow">OVERVIEW</p>
+        <h2>运行总览</h2>
+        <p class="hero-sub">账号状态、实时连接与房间动态一屏掌握。</p>
+      </div>
+      <div class="refresh-area">
+        <span id="last-updated" class="last-updated">等待同步…</span>
+        <button id="refresh-btn" type="button" class="btn btn-secondary btn-sm">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+          <span>刷新</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="stats-grid" aria-label="实时统计">
+      <article class="stat-card glass tone-blue">
+        <div class="stat-top"><span class="stat-label">注册用户总数</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.6-3.2 3-5 6.2-5s5.6 1.8 6.2 5"/><path d="M16 5.6a3.2 3.2 0 010 5.6M18 14.8c2 .6 3.2 2.2 3.6 4.7"/></svg></span></div>
+        <div id="stat-total" class="stat-value">—</div>
+        <div class="stat-meta"><span>全部注册账号</span><span class="stat-live"><i></i>ACCOUNTS</span></div>
+      </article>
+      <article class="stat-card glass tone-green">
+        <div class="stat-top"><span class="stat-label">当前在线人数</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.2-6 4.2 12L16 11h5"/></svg></span></div>
+        <div id="stat-online" class="stat-value">—</div>
+        <div class="stat-meta"><span id="stat-online-sub">WS 连接 — 条</span><span class="stat-live"><i></i>ONLINE</span></div>
+      </article>
+      <article class="stat-card glass tone-violet">
+        <div class="stat-top"><span class="stat-label">在房间人数</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V6.5L12 3l8 3.5V20"/><path d="M2.5 20h19"/><path d="M9 20v-5h6v5M9.5 9h.01M14.5 9h.01M9.5 12.5h.01M14.5 12.5h.01"/></svg></span></div>
+        <div id="stat-room" class="stat-value">—</div>
+        <div class="stat-meta"><span id="stat-room-sub">房间 — 个 · 连接 — 条</span><span class="stat-live"><i></i>IN ROOM</span></div>
+      </article>
+      <article class="stat-card glass tone-red">
+        <div class="stat-top"><span class="stat-label">封禁人数</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg></span></div>
+        <div id="stat-banned" class="stat-value">—</div>
+        <div class="stat-meta"><span>禁止登录账号</span><span class="stat-live"><i></i>BANNED</span></div>
+      </article>
+    </section>
+
+    <section class="panel glass users-panel" aria-labelledby="users-heading">
+      <div class="panel-head">
+        <div><p class="eyebrow">ACCOUNTS</p><h3 id="users-heading">用户管理</h3></div>
+        <div class="panel-tools">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+            <input id="user-search" type="search" maxlength="64" placeholder="搜索用户名或 ID" aria-label="搜索用户名或 ID" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="segmented" role="group" aria-label="按状态筛选用户">
+            <button type="button" class="seg-btn active" data-filter="all" aria-pressed="true">全部</button>
+            <button type="button" class="seg-btn" data-filter="online" aria-pressed="false">在线</button>
+            <button type="button" class="seg-btn" data-filter="offline" aria-pressed="false">离线</button>
+            <button type="button" class="seg-btn" data-filter="banned" aria-pressed="false">封禁</button>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table users-table">
+          <thead><tr><th>ID</th><th>用户名</th><th>注册时间</th><th>最近登录</th><th>在线状态</th><th>账号状态</th><th class="col-actions">操作</th></tr></thead>
+          <tbody id="users-body"></tbody>
+        </table>
+        <div id="users-loading" class="table-loading"><span class="spinner"></span><span>正在同步用户数据…</span></div>
+        <div id="users-empty" class="empty-state hidden">
+          <span class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2M8.5 11h5"/></svg></span>
+          <strong id="users-empty-title">暂无用户</strong><span id="users-empty-desc">注册玩家后会显示在这里。</span>
+        </div>
+      </div>
+      <div class="panel-foot"><span id="users-summary">显示 0 位用户</span><span class="legend">绿点表示实时在线 · 自动刷新间隔 2 秒</span></div>
+    </section>
+
+    <section class="panel glass audit-panel" aria-labelledby="audit-heading">
+      <div class="panel-head">
+        <div><p class="eyebrow">AUDIT TRAIL</p><h3 id="audit-heading">最近管理操作</h3></div>
+        <span id="audit-summary" class="muted">最近 0 条</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table audit-table">
+          <thead><tr><th>时间</th><th>管理员</th><th>动作</th><th>目标用户</th><th>原因</th></tr></thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+        <div id="audit-empty" class="empty-state hidden">
+          <span class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M15 3.5V7h3.5M9 11h6M9 14.5h6M9 18h4"/></svg></span>
+          <strong>暂无管理操作记录</strong><span>踢出、封禁与解封操作会记录在这里。</span>
+        </div>
+      </div>
+    </section>
+
+    <footer class="page-foot">
+      <span>三亚中学校园在线 · 中继管理后台 v0.2.0</span>
+      <span>仅做账号与房间中继 · 不运行地图 / 渲染 / 物理</span>
+    </footer>
+  </main>
+</div>
+
+<div id="modal-backdrop" class="modal-backdrop hidden" role="presentation">
+  <section class="modal glass" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-impact">
+    <div class="modal-head">
+      <div id="modal-icon" class="modal-icon tone-kick" aria-hidden="true">!</div>
+      <div class="modal-head-text"><p id="modal-eyebrow" class="eyebrow">CONFIRM ACTION</p><h3 id="modal-title">确认操作</h3></div>
+      <button id="modal-close" type="button" class="icon-btn" aria-label="关闭对话框">×</button>
+    </div>
+    <p class="modal-target">目标账号<strong id="modal-target">—</strong><span id="modal-uid" class="muted"></span></p>
+    <p id="modal-impact" class="modal-impact"></p>
+    <label for="modal-reason">操作原因 <span id="reason-hint" class="muted">（选填，最多 200 字）</span></label>
+    <textarea id="modal-reason" rows="3" maxlength="200" placeholder="填写原因，便于审计追溯…"></textarea>
+    <div class="modal-meta">
+      <span id="modal-error" class="form-error hidden" role="alert"></span>
+      <span id="reason-count" class="reason-count">0 / 200</span>
+    </div>
+    <div class="modal-actions">
+      <button id="modal-cancel" type="button" class="btn btn-ghost">取消</button>
+      <button id="modal-confirm" type="button" class="btn btn-danger">确认</button>
+    </div>
+  </section>
+</div>
+
+<div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var POLL_MS = 2000;
+  var ACTION_META = {
+    kick: {
+      title: "确认踢出用户", eyebrow: "KICK PLAYER", tone: "kick", icon: "↗", confirm: "确认踢出", buttonClass: "btn-warning", required: false,
+      impact: "将立即断开该用户的全部实时连接，并注销其所有登录会话。账号不会被封禁，之后可以重新登录。",
+      placeholder: "填写踢出原因（选填，最多 200 字）"
+    },
+    ban: {
+      title: "确认封禁账号", eyebrow: "BAN ACCOUNT", tone: "ban", icon: "!", confirm: "确认封禁", buttonClass: "btn-danger", required: true,
+      impact: "将立即断开该用户的全部实时连接、注销所有会话，并禁止其登录，直到管理员解封。封禁原因会写入账号记录与审计日志。",
+      placeholder: "请填写封禁原因（必填，最多 200 字）"
+    },
+    unban: {
+      title: "确认解除封禁", eyebrow: "UNBAN ACCOUNT", tone: "unban", icon: "✓", confirm: "确认解封", buttonClass: "btn-success", required: false,
+      impact: "解除封禁后该用户可以重新登录。不会自动登录，也不会恢复之前的会话。",
+      placeholder: "填写解封原因（选填，最多 200 字）"
+    }
+  };
+
+  var state = {
+    admin: null,
+    overview: null,
+    users: [],
+    audit: [],
+    filter: "all",
+    search: "",
+    lastUpdated: null,
+    loading: true,
+    polling: false,
+    pollPromise: null,
+    pollTimer: null,
+    loginBusy: false,
+    logoutBusy: false,
+    refreshBusy: false,
+    actionBusy: false,
+    modal: null,
+    lastFocused: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  var bootEl = $("boot");
+  var loginView = $("login-view");
+  var appView = $("app-view");
+  var loginForm = $("login-form");
+  var loginUser = $("login-username");
+  var loginPass = $("login-password");
+  var loginBtn = $("login-submit");
+  var loginErrorEl = $("login-error");
+  var adminNameEl = $("admin-name");
+  var adminAvatarEl = $("admin-avatar");
+  var logoutBtn = $("logout-btn");
+  var refreshBtn = $("refresh-btn");
+  var lastUpdatedEl = $("last-updated");
+  var pollBanner = $("poll-banner");
+  var statTotal = $("stat-total");
+  var statOnline = $("stat-online");
+  var statOnlineSub = $("stat-online-sub");
+  var statRoom = $("stat-room");
+  var statRoomSub = $("stat-room-sub");
+  var statBanned = $("stat-banned");
+  var searchInput = $("user-search");
+  var filterButtons = Array.prototype.slice.call(document.querySelectorAll(".seg-btn"));
+  var usersBody = $("users-body");
+  var usersEmpty = $("users-empty");
+  var usersEmptyTitle = $("users-empty-title");
+  var usersEmptyDesc = $("users-empty-desc");
+  var usersLoading = $("users-loading");
+  var usersSummary = $("users-summary");
+  var auditBody = $("audit-body");
+  var auditEmpty = $("audit-empty");
+  var auditSummary = $("audit-summary");
+  var modalBackdrop = $("modal-backdrop");
+  var modalIcon = $("modal-icon");
+  var modalEyebrow = $("modal-eyebrow");
+  var modalTitle = $("modal-title");
+  var modalTarget = $("modal-target");
+  var modalUid = $("modal-uid");
+  var modalImpact = $("modal-impact");
+  var modalReason = $("modal-reason");
+  var reasonHint = $("reason-hint");
+  var reasonCount = $("reason-count");
+  var modalError = $("modal-error");
+  var modalConfirm = $("modal-confirm");
+  var modalCancel = $("modal-cancel");
+  var modalClose = $("modal-close");
+  var toastStack = $("toast-stack");
+
+  function pad2(n) { return String(n).padStart(2, "0"); }
+
+  function parseDate(value) {
+    if (!value) { return null; }
+    var d = new Date(value);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function formatDateTime(value, fallback) {
+    var d = parseDate(value);
+    if (!d) { return fallback || "—"; }
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+
+  function timeBlock(value, fallback) {
+    var d = parseDate(value);
+    var wrap = document.createElement("div");
+    wrap.className = "time-block";
+    if (!d) {
+      var never = document.createElement("span");
+      never.className = "never";
+      never.textContent = fallback || "—";
+      wrap.appendChild(never);
+      return wrap;
+    }
+    var main = document.createElement("span");
+    main.className = "time-main";
+    main.textContent = d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+    var sub = document.createElement("span");
+    sub.className = "time-sub";
+    sub.textContent = pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+    wrap.appendChild(main);
+    wrap.appendChild(sub);
+    return wrap;
+  }
+
+  function makeEl(tag, className, text) {
+    var el = document.createElement(tag);
+    if (className) { el.className = className; }
+    if (text !== undefined && text !== null) { el.textContent = String(text); }
+    return el;
+  }
+
+  function api(path, options) {
+    options = options || {};
+    var method = options.method || "GET";
+    var headers = {};
+    if (method !== "GET") { headers["Content-Type"] = "application/json"; }
+    if (options.csrf) { headers["X-Requested-With"] = "sanya-admin"; }
+    var init = { method: method, headers: headers, credentials: "same-origin", cache: "no-store" };
+    if (options.body !== undefined) { init.body = JSON.stringify(options.body); }
+    return fetch(path, init).catch(function () {
+      var netErr = new Error("无法连接管理服务，请检查网络后重试");
+      netErr.network = true;
+      throw netErr;
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        if (text) {
+          try { data = JSON.parse(text); } catch (ignore) { data = null; }
+        }
+        if (!res.ok) {
+          var msg = data && typeof data.message === "string" && data.message ? data.message : ("请求失败（HTTP " + res.status + "）");
+          var err = new Error(msg);
+          err.status = res.status;
+          err.code = data && data.error ? data.error : "";
+          err.retryAfter = parseInt(res.headers.get("Retry-After") || "0", 10) || 0;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function setLoginError(message) {
+    if (!message) {
+      loginErrorEl.textContent = "";
+      loginErrorEl.classList.add("hidden");
+      return;
+    }
+    loginErrorEl.textContent = message;
+    loginErrorEl.classList.remove("hidden");
+  }
+
+  function loginErrorMessage(err) {
+    if (!err) { return "登录失败，请稍后重试"; }
+    if (err.code === "invalid_admin_credentials") { return "管理员用户名或密码错误"; }
+    if (err.code === "admin_rate_limited" || err.code === "admin_locked") {
+      return err.retryAfter > 0 ? ("尝试次数过多，请 " + err.retryAfter + " 秒后重试") : "尝试次数过多，请稍后重试";
+    }
+    if (err.code === "busy") { return "认证服务繁忙，请稍后重试"; }
+    if (err.status === 403) { return "请求来源校验失败，请刷新页面后重试"; }
+    if (err.status === 404) { return "管理后台未启用或接口不存在"; }
+    if (err.network) { return err.message; }
+    if (err.status >= 500) { return "管理服务暂时不可用，请稍后重试"; }
+    return err.message || "登录失败，请稍后重试";
+  }
+
+  function setLoginBusy(busy) {
+    loginBtn.disabled = busy;
+    loginUser.disabled = busy;
+    loginPass.disabled = busy;
+    loginBtn.classList.toggle("is-loading", busy);
+    loginBtn.textContent = busy ? "正在验证…" : "进入管理后台 →";
+  }
+
+  function setLoginView(message) {
+    bootEl.classList.add("hidden");
+    appView.classList.add("hidden");
+    loginView.classList.remove("hidden");
+    setLoginError(message || "");
+  }
+
+  function showLogin(message) {
+    stopPolling();
+    state.admin = null;
+    state.overview = null;
+    state.users = [];
+    state.audit = [];
+    state.lastUpdated = null;
+    state.loading = true;
+    state.polling = false;
+    state.pollPromise = null;
+    state.search = "";
+    state.filter = "all";
+    searchInput.value = "";
+    updateFilterButtons();
+    closeModal(true);
+    hidePollBanner();
+    adminNameEl.textContent = "管理员";
+    setLoginView(message);
+    window.setTimeout(function () {
+      if (!loginView.classList.contains("hidden")) {
+        (message ? loginPass : loginUser).focus();
+      }
+    }, 30);
+  }
+
+  function showApp() {
+    bootEl.classList.add("hidden");
+    loginView.classList.add("hidden");
+    appView.classList.remove("hidden");
+    var name = state.admin && state.admin.username ? state.admin.username : "管理员";
+    adminNameEl.textContent = name;
+    adminAvatarEl.textContent = (Array.from(name)[0] || "A").toUpperCase();
+    loginPass.value = "";
+    setLoginError("");
+  }
+
+  function handleSessionLost() {
+    if (!state.admin) { return; }
+    showLogin("会话已过期，请重新登录");
+  }
+
+  function hidePollBanner() {
+    pollBanner.classList.add("hidden");
+    pollBanner.textContent = "";
+  }
+
+  function showPollBanner(message) {
+    pollBanner.textContent = message;
+    pollBanner.classList.remove("hidden");
+  }
+
+  function renderOverview() {
+    var o = state.overview;
+    if (!o) { return; }
+    statTotal.textContent = Number(o.totalUsers || 0).toLocaleString("zh-CN");
+    statOnline.textContent = Number(o.onlineUsers || 0).toLocaleString("zh-CN");
+    statBanned.textContent = Number(o.bannedUsers || 0).toLocaleString("zh-CN");
+    statRoom.textContent = Number(o.inRoomUsers || 0).toLocaleString("zh-CN");
+    statOnlineSub.textContent = "WS 连接 " + Number(o.onlineConnections || 0).toLocaleString("zh-CN") + " 条";
+    statRoomSub.textContent = "房间 " + Number(o.roomCount || 0).toLocaleString("zh-CN") + " 个 · 连接 " + Number(o.onlineConnections || 0).toLocaleString("zh-CN") + " 条";
+    if (o.admin && o.admin.username) {
+      adminNameEl.textContent = o.admin.username;
+      adminAvatarEl.textContent = (Array.from(o.admin.username)[0] || "A").toUpperCase();
+    }
+    if (state.lastUpdated) {
+      lastUpdatedEl.textContent = "最后更新 " + pad2(state.lastUpdated.getHours()) + ":" + pad2(state.lastUpdated.getMinutes()) + ":" + pad2(state.lastUpdated.getSeconds());
+      lastUpdatedEl.title = formatDateTime(state.lastUpdated.toISOString());
+    }
+  }
+
+  function filteredUsers() {
+    var q = state.search.trim().toLowerCase();
+    return state.users.filter(function (u) {
+      if (state.filter === "online" && !u.online) { return false; }
+      if (state.filter === "offline" && u.online) { return false; }
+      if (state.filter === "banned" && !u.banned) { return false; }
+      if (!q) { return true; }
+      return String(u.id).toLowerCase().indexOf(q) !== -1 || String(u.username).toLowerCase().indexOf(q) !== -1;
+    });
+  }
+
+  function updateFilterButtons() {
+    filterButtons.forEach(function (btn) {
+      var active = btn.getAttribute("data-filter") === state.filter;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function buildUserRow(u) {
+    var tr = document.createElement("tr");
+    tr.dataset.userId = String(u.id);
+
+    var tdId = makeEl("td", "cell-id", "#" + u.id);
+    tr.appendChild(tdId);
+
+    var tdUser = document.createElement("td");
+    var userCell = makeEl("div", "user-cell");
+    var initial = (Array.from(String(u.username || "?"))[0] || "?").toUpperCase();
+    var avatar = makeEl("span", "user-avatar av-" + (Math.abs(Number(u.id) || 0) % 5), initial);
+    avatar.setAttribute("aria-hidden", "true");
+    userCell.appendChild(avatar);
+    userCell.appendChild(makeEl("span", "user-name", u.username));
+    tdUser.appendChild(userCell);
+    tr.appendChild(tdUser);
+
+    var tdCreated = document.createElement("td");
+    tdCreated.appendChild(timeBlock(u.createdAt, "—"));
+    tr.appendChild(tdCreated);
+
+    var tdLogin = document.createElement("td");
+    tdLogin.appendChild(timeBlock(u.lastLoginAt, "从未登录"));
+    tr.appendChild(tdLogin);
+
+    var tdOnline = document.createElement("td");
+    var onlineWrap = makeEl("div", "status-online");
+    var dot = makeEl("span", "online-dot" + (u.online ? "" : " off"));
+    dot.setAttribute("aria-hidden", "true");
+    onlineWrap.appendChild(dot);
+    onlineWrap.appendChild(makeEl("span", "online-text" + (u.online ? "" : " off"), u.online ? "在线" : "离线"));
+    if (u.online) {
+      onlineWrap.appendChild(makeEl("span", "mini-badge", Number(u.wsConnections || 0) + " 连接"));
+      if (u.inRoom && u.roomCode) {
+        onlineWrap.appendChild(makeEl("span", "mini-badge room", "房间 " + u.roomCode));
+      }
+    }
+    tdOnline.appendChild(onlineWrap);
+    tr.appendChild(tdOnline);
+
+    var tdAccount = document.createElement("td");
+    var statusWrap = makeEl("div", "status-detail");
+    if (u.banned) {
+      statusWrap.appendChild(makeEl("span", "badge badge-danger", "已封禁"));
+      statusWrap.appendChild(makeEl("div", "ban-reason", u.bannedReason || "未填写原因"));
+      statusWrap.appendChild(makeEl("div", "ban-meta", (u.bannedBy || "管理员") + " · " + formatDateTime(u.bannedAt, "时间未知")));
+    } else {
+      statusWrap.appendChild(makeEl("span", "badge badge-ok", "正常"));
+      statusWrap.appendChild(makeEl("div", "normal-note", "账号状态良好"));
+    }
+    tdAccount.appendChild(statusWrap);
+    tr.appendChild(tdAccount);
+
+    var tdActions = document.createElement("td");
+    var group = makeEl("div", "action-group");
+    if (u.banned) {
+      var unbanBtn = makeEl("button", "btn btn-sm btn-unban", "解封");
+      unbanBtn.type = "button";
+      unbanBtn.dataset.action = "unban";
+      unbanBtn.dataset.id = String(u.id);
+      unbanBtn.title = "解除封禁，允许该用户重新登录";
+      unbanBtn.disabled = state.actionBusy;
+      group.appendChild(unbanBtn);
+    } else {
+      var kickBtn = makeEl("button", "btn btn-sm btn-kick", "踢出");
+      kickBtn.type = "button";
+      kickBtn.dataset.action = "kick";
+      kickBtn.dataset.id = String(u.id);
+      kickBtn.title = "断开实时连接并注销全部登录会话，可重新登录";
+      kickBtn.disabled = state.actionBusy;
+      group.appendChild(kickBtn);
+      var banBtn = makeEl("button", "btn btn-sm btn-ban", "封禁");
+      banBtn.type = "button";
+      banBtn.dataset.action = "ban";
+      banBtn.dataset.id = String(u.id);
+      banBtn.title = "断开连接、注销会话并禁止登录，直到解封";
+      banBtn.disabled = state.actionBusy;
+      group.appendChild(banBtn);
+    }
+    tdActions.appendChild(group);
+    tr.appendChild(tdActions);
+    return tr;
+  }
+
+  function renderUsers() {
+    usersLoading.classList.add("hidden");
+    var list = filteredUsers();
+    usersBody.textContent = "";
+    var frag = document.createDocumentFragment();
+    list.forEach(function (u) { frag.appendChild(buildUserRow(u)); });
+    usersBody.appendChild(frag);
+
+    var hasAny = state.users.length > 0;
+    var hasVisible = list.length > 0;
+    if (!hasVisible) {
+      usersEmpty.classList.remove("hidden");
+      if (!hasAny && !state.loading) {
+        usersEmptyTitle.textContent = "暂无注册用户";
+        usersEmptyDesc.textContent = "新玩家完成注册后会显示在这里。";
+      } else if (!hasAny && state.loading) {
+        usersEmptyTitle.textContent = "正在加载用户";
+        usersEmptyDesc.textContent = "请稍候…";
+      } else {
+        usersEmptyTitle.textContent = "没有符合条件的用户";
+        usersEmptyDesc.textContent = "尝试调整搜索关键词或状态筛选。";
+      }
+    } else {
+      usersEmpty.classList.add("hidden");
+    }
+    var q = state.search.trim();
+    var suffix = "";
+    if (state.filter !== "all" || q) {
+      suffix = "（筛选条件生效中）";
+    }
+    usersSummary.textContent = "显示 " + list.length + " / " + state.users.length + " 位用户" + suffix;
+  }
+
+  function actionLabel(action) {
+    if (action === "kick") { return { text: "踢出", cls: "action-kick" }; }
+    if (action === "ban") { return { text: "封禁", cls: "action-ban" }; }
+    if (action === "unban") { return { text: "解封", cls: "action-unban" }; }
+    return { text: action || "操作", cls: "action-kick" };
+  }
+
+  function renderAudit() {
+    auditBody.textContent = "";
+    var frag = document.createDocumentFragment();
+    state.audit.forEach(function (item) {
+      var tr = document.createElement("tr");
+      var tdTime = document.createElement("td");
+      tdTime.appendChild(timeBlock(item.createdAt, "—"));
+      tr.appendChild(tdTime);
+
+      var tdAdmin = makeEl("td", "audit-admin", item.adminName || "—");
+      tr.appendChild(tdAdmin);
+
+      var tdAction = document.createElement("td");
+      var label = actionLabel(item.action);
+      tdAction.appendChild(makeEl("span", "audit-action " + label.cls, label.text));
+      tr.appendChild(tdAction);
+
+      var tdTarget = document.createElement("td");
+      var target = makeEl("div", "audit-target");
+      target.appendChild(makeEl("b", "", item.targetUsername || "—"));
+      target.appendChild(makeEl("span", "", "#" + item.targetUserId));
+      tdTarget.appendChild(target);
+      tr.appendChild(tdTarget);
+
+      var tdReason = document.createElement("td");
+      var reason = makeEl("div", "audit-reason" + (item.reason ? "" : " none"), item.reason || "—");
+      tdReason.appendChild(reason);
+      tr.appendChild(tdReason);
+      frag.appendChild(tr);
+    });
+    auditBody.appendChild(frag);
+    auditSummary.textContent = "最近 " + state.audit.length + " 条";
+    if (state.audit.length === 0) { auditEmpty.classList.remove("hidden"); } else { auditEmpty.classList.add("hidden"); }
+  }
+
+  function renderAll() {
+    renderOverview();
+    renderUsers();
+    renderAudit();
+  }
+
+  async function refreshAll(silent, force) {
+    if (!state.admin) { return null; }
+    if (state.polling) {
+      if (!force) { return null; }
+      try { await state.pollPromise; } catch (ignore) { /* handled by owner */ }
+      if (!state.admin || state.polling) { return null; }
+    }
+    state.polling = true;
+    var failure = null;
+    state.pollPromise = (async function () {
+      try {
+        var results = await Promise.all([
+          api("/api/admin/overview"),
+          api("/api/admin/users"),
+          api("/api/admin/audit?limit=50")
+        ]);
+        if (!state.admin) { return; }
+        state.overview = results[0];
+        state.users = Array.isArray(results[1].users) ? results[1].users : [];
+        state.audit = Array.isArray(results[2].items) ? results[2].items : [];
+        state.lastUpdated = new Date();
+        state.loading = false;
+        hidePollBanner();
+        renderAll();
+      } catch (err) {
+        failure = err;
+        state.loading = false;
+        if (err && err.status === 401) {
+          handleSessionLost();
+          return;
+        }
+        if (!silent) {
+          showToast((err && err.message) || "刷新失败，请稍后重试", "error");
+        }
+        showPollBanner("实时数据同步暂时中断，正在自动重试…");
+        renderUsers();
+      } finally {
+        state.polling = false;
+        state.pollPromise = null;
+      }
+    })();
+    await state.pollPromise;
+    return failure;
+  }
+
+  function startPolling() {
+    stopPolling();
+    state.pollTimer = window.setInterval(function () {
+      if (!document.hidden && state.admin) {
+        refreshAll(true, false);
+      }
+    }, POLL_MS);
+  }
+
+  function stopPolling() {
+    if (state.pollTimer !== null) {
+      window.clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  async function manualRefresh() {
+    if (state.refreshBusy || !state.admin) { return; }
+    state.refreshBusy = true;
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add("is-spinning");
+    try {
+      await refreshAll(false, true);
+    } finally {
+      state.refreshBusy = false;
+      refreshBtn.disabled = false;
+      refreshBtn.classList.remove("is-spinning");
+    }
+  }
+
+  function showToast(message, tone) {
+    var el = makeEl("div", "toast toast-" + (tone || "info"));
+    el.setAttribute("role", "status");
+    el.appendChild(makeEl("span", "toast-dot"));
+    el.appendChild(makeEl("span", "toast-text", message));
+    toastStack.appendChild(el);
+    window.setTimeout(function () {
+      el.classList.add("out");
+      window.setTimeout(function () { if (el.parentNode) { el.parentNode.removeChild(el); } }, 240);
+    }, 4200);
+  }
+
+  function updateReasonCount() {
+    var count = Array.from(modalReason.value || "").length;
+    reasonCount.textContent = count + " / 200";
+  }
+
+  function setModalError(message) {
+    if (!message) {
+      modalError.textContent = "";
+      modalError.classList.add("hidden");
+      return;
+    }
+    modalError.textContent = message;
+    modalError.classList.remove("hidden");
+  }
+
+  function setModalBusy(busy) {
+    state.actionBusy = busy;
+    var meta = state.modal ? ACTION_META[state.modal.action] : null;
+    modalConfirm.disabled = busy;
+    modalCancel.disabled = busy;
+    modalClose.disabled = busy;
+    modalReason.disabled = busy;
+    modalConfirm.classList.toggle("is-loading", busy);
+    modalConfirm.textContent = busy ? "处理中…" : (meta ? meta.confirm : "确认");
+  }
+
+  function openModal(action, user) {
+    var meta = ACTION_META[action];
+    if (!meta || state.actionBusy) { return; }
+    state.modal = { action: action, user: user };
+    state.lastFocused = document.activeElement;
+    modalIcon.className = "modal-icon tone-" + meta.tone;
+    modalIcon.textContent = meta.icon;
+    modalEyebrow.textContent = meta.eyebrow;
+    modalTitle.textContent = meta.title;
+    modalTarget.textContent = user.username;
+    modalUid.textContent = "#" + user.id;
+    modalImpact.textContent = meta.impact;
+    reasonHint.textContent = meta.required ? "（必填，最多 200 字）" : "（选填，最多 200 字）";
+    modalReason.placeholder = meta.placeholder;
+    modalReason.value = "";
+    modalReason.disabled = false;
+    modalConfirm.className = "btn " + meta.buttonClass;
+    modalConfirm.textContent = meta.confirm;
+    modalConfirm.disabled = false;
+    modalCancel.disabled = false;
+    modalClose.disabled = false;
+    setModalError("");
+    updateReasonCount();
+    modalBackdrop.classList.remove("hidden");
+    document.body.classList.add("modal-open");
+    window.setTimeout(function () {
+      if (meta.required) { modalReason.focus(); } else { modalConfirm.focus(); }
+    }, 30);
+  }
+
+  function closeModal(force) {
+    if (state.actionBusy && !force) { return; }
+    state.modal = null;
+    modalBackdrop.classList.add("hidden");
+    document.body.classList.remove("modal-open");
+    setModalError("");
+    var focusTarget = state.lastFocused;
+    state.lastFocused = null;
+    if (focusTarget && typeof focusTarget.focus === "function" && document.contains(focusTarget)) {
+      window.setTimeout(function () { if (document.contains(focusTarget)) { focusTarget.focus(); } }, 20);
+    }
+  }
+
+  function actionSuccessMessage(action, username, resp) {
+    if (action === "kick") {
+      return "已踢出 " + username + "：断开 " + Number(resp.closedConnections || 0) + " 条连接，注销 " + Number(resp.revokedSessions || 0) + " 个会话";
+    }
+    if (action === "ban") {
+      return "已封禁 " + username + "：断开 " + Number(resp.closedConnections || 0) + " 条连接，注销 " + Number(resp.revokedSessions || 0) + " 个会话";
+    }
+    return "已解除 " + username + " 的封禁";
+  }
+
+  async function confirmAction() {
+    if (!state.modal || state.actionBusy) { return; }
+    var action = state.modal.action;
+    var user = state.modal.user;
+    var meta = ACTION_META[action];
+    var reason = modalReason.value.trim();
+    if (meta.required && !reason) {
+      setModalError("请填写封禁原因（最多 200 个字符）");
+      modalReason.focus();
+      return;
+    }
+    if (Array.from(reason).length > 200) {
+      setModalError("原因最多 200 个字符");
+      modalReason.focus();
+      return;
+    }
+    setModalError("");
+    setModalBusy(true);
+    try {
+      var body = {};
+      if (reason) { body.reason = reason; }
+      var resp = await api("/api/admin/users/" + encodeURIComponent(String(user.id)) + "/" + action, {
+        method: "POST", csrf: true, body: body
+      });
+      setModalBusy(false);
+      closeModal(true);
+      showToast(actionSuccessMessage(action, user.username, resp || {}), "success");
+      await refreshAll(false, true);
+    } catch (err) {
+      setModalBusy(false);
+      if (err && err.status === 401) {
+        handleSessionLost();
+        return;
+      }
+      var message = err && err.code === "csrf_header_required" ? "请求校验失败，请刷新页面后重试" : ((err && err.message) || "操作失败，请稍后重试");
+      setModalError(message);
+      if (err && (err.status === 404 || err.status === 409)) {
+        refreshAll(true, true);
+      }
+    }
+  }
+
+  async function handleLoginSubmit(event) {
+    event.preventDefault();
+    if (state.loginBusy) { return; }
+    var username = loginUser.value.trim();
+    var password = loginPass.value;
+    if (!username || !password) {
+      setLoginError("请输入管理员账号和密码");
+      (username ? loginPass : loginUser).focus();
+      return;
+    }
+    state.loginBusy = true;
+    setLoginError("");
+    setLoginBusy(true);
+    try {
+      var resp = await api("/api/admin/login", { method: "POST", body: { username: username, password: password } });
+      state.admin = resp && resp.admin ? resp.admin : { username: username };
+      state.loading = true;
+      state.lastUpdated = null;
+      showApp();
+      startPolling();
+      await refreshAll(false, true);
+    } catch (err) {
+      setLoginError(loginErrorMessage(err));
+      loginPass.value = "";
+      loginPass.focus();
+    } finally {
+      state.loginBusy = false;
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    if (state.logoutBusy) { return; }
+    state.logoutBusy = true;
+    logoutBtn.disabled = true;
+    logoutBtn.textContent = "退出中…";
+    try {
+      await api("/api/admin/logout", { method: "POST", csrf: true });
+    } catch (err) {
+      if (!err || err.status !== 401) {
+        showToast((err && err.message) || "退出请求失败，已清理本地会话显示", "error");
+      }
+    } finally {
+      state.logoutBusy = false;
+      logoutBtn.disabled = false;
+      logoutBtn.textContent = "退出";
+      showLogin("");
+    }
+  }
+
+  function bindEvents() {
+    loginForm.addEventListener("submit", handleLoginSubmit);
+    logoutBtn.addEventListener("click", handleLogout);
+    refreshBtn.addEventListener("click", manualRefresh);
+
+    searchInput.addEventListener("input", function () {
+      state.search = searchInput.value;
+      renderUsers();
+    });
+
+    filterButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.filter = btn.getAttribute("data-filter") || "all";
+        updateFilterButtons();
+        renderUsers();
+      });
+    });
+
+    usersBody.addEventListener("click", function (event) {
+      var target = event.target;
+      var btn = target && target.closest ? target.closest("button[data-action]") : null;
+      if (!btn || btn.disabled) { return; }
+      var action = btn.dataset.action;
+      var id = Number(btn.dataset.id);
+      var user = state.users.find(function (u) { return u.id === id; });
+      if (user) { openModal(action, user); }
+    });
+
+    modalConfirm.addEventListener("click", confirmAction);
+    modalCancel.addEventListener("click", function () { closeModal(false); });
+    modalClose.addEventListener("click", function () { closeModal(false); });
+    modalBackdrop.addEventListener("mousedown", function (event) {
+      if (event.target === modalBackdrop) { closeModal(false); }
+    });
+    modalReason.addEventListener("input", function () {
+      updateReasonCount();
+      if (!modalError.classList.contains("hidden")) { setModalError(""); }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !modalBackdrop.classList.contains("hidden")) {
+        closeModal(false);
+      }
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && state.admin) {
+        refreshAll(true, true);
+      }
+    });
+  }
+
+  async function init() {
+    bindEvents();
+    setLoginBusy(false);
+    updateFilterButtons();
+    try {
+      var me = await api("/api/admin/me");
+      state.admin = me && me.admin ? me.admin : null;
+      if (!state.admin) {
+        setLoginView("");
+        return;
+      }
+      state.loading = true;
+      showApp();
+      startPolling();
+      await refreshAll(false, true);
+    } catch (err) {
+      if (err && err.status === 401) {
+        setLoginView("");
+      } else {
+        setLoginView(loginErrorMessage(err));
+      }
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

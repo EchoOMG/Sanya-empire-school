@@ -1,0 +1,46 @@
+; 三亚中学校园互动原型 · 体育馆 + 19号教学楼
+; Godot 4.8 stable / Web staging: GL Compatibility (WebGL2), single-threaded export
+
+config_version=5
+
+[application]
+
+config/name="三亚中学校园互动原型 · 19号教学楼"
+config/description="三亚中学校园第一人称探索原型：操场、体育馆内外景与东区19号教学楼（位置近似复原）；实时参数热加载、F12 截图反馈。"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.055, 0.075, 0.1, 1)
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/resizable=true
+window/size/borderless=false
+window/size/always_on_top=false
+window/vsync/vsync_mode=1
+window/energy_saving/keep_screen_on=true
+mouse_cursor/custom_image=""
+
+[gui]
+
+theme/default_font_multichannel_signed_distance_field=false
+
+[physics]
+
+common/enable_pause_aware_picking=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="forward_plus"
+anti_aliasing/quality/msaa_3d=0
+anti_aliasing/quality/screen_space_aa=0
+anti_aliasing/quality/use_taa=false
+anti_aliasing/quality/use_debanding=true
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=1
+environment/defaults/default_clear_color=Color(0.55, 0.75, 0.92, 1)
+textures/canvas_textures/default_texture_filter=1
