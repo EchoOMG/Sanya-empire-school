@@ -14,10 +14,30 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		clearOriginError(w)
 		return
 	}
+	ip := a.clientIP(r)
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	if state, err := a.store.ServiceState(ctx); err != nil {
+		cancel()
+		a.log.Error("websocket service state lookup failed", "err", err)
+		writeAPIError(w, apiError{status: http.StatusServiceUnavailable, code: "unavailable", message: "服务暂时不可用"})
+		return
+	} else if !state.Online {
+		cancel()
+		writeServiceOffline(w)
+		return
+	}
 	user, err := a.authenticate(ctx, r)
 	cancel()
 	if errors.Is(err, ErrNoSession) {
+		// If the offline switch won the race after the state check above, the
+		// session was deleted by that same transaction; report the precise 503.
+		checkCtx, cancelCheck := context.WithTimeout(context.Background(), 2*time.Second)
+		if state, sErr := a.store.ServiceState(checkCtx); sErr == nil && !state.Online {
+			cancelCheck()
+			writeServiceOffline(w)
+			return
+		}
+		cancelCheck()
 		writeAPIError(w, apiError{status: http.StatusUnauthorized, code: "unauthorized", message: "未登录或会话已失效"})
 		return
 	}
@@ -27,7 +47,6 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ip := clientIP(r)
 	switch res := a.hub.reserve(ip); res {
 	case reserveOK:
 	case reservePerIP:
@@ -49,19 +68,35 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close()
 		return
 	}
-	// Close the ban/kick vs. in-flight-handshake race: a concurrent admin ban
-	// commits to SQLite and then calls Hub.DisconnectUser. If that disconnect
-	// scanned the hub before addReserved above, this post-add revalidation sees
-	// the revoked session/ban; if addReserved happened before the scan, the
-	// disconnect sees this client. One of the two always closes it.
+	// Close the ban/kick/service-offline vs. in-flight-handshake race. If the
+	// revoking transaction scanned the Hub before addReserved above, this post-add
+	// revalidation observes the offline state or revoked session/ban; if
+	// addReserved happened before the scan, DisconnectUser/DisconnectAllPlayers
+	// sees this client. One of the two always removes it.
 	revalCtx, cancelReval := context.WithTimeout(context.Background(), 3*time.Second)
+	state, stateErr := a.store.ServiceState(revalCtx)
+	if stateErr != nil {
+		a.log.Error("websocket post-upgrade service state failed", "err", stateErr)
+		cancelReval()
+		a.hub.kickClient(client, "internal_error", "服务暂时不可用", "error", websocket.CloseInternalServerErr)
+		a.hub.run(client)
+		return
+	}
+	if !state.Online {
+		cancelReval()
+		a.hub.kickClient(client, serviceOfflineErrorCode, serviceOfflineMessage, serviceOfflineErrorCode, wsCloseServiceOffline)
+		a.hub.run(client)
+		return
+	}
 	_, revalErr := a.authenticate(revalCtx, r)
 	cancelReval()
 	if revalErr != nil {
 		if errors.Is(revalErr, ErrNoSession) {
 			code, msg, reason, closeCode := "kicked", "登录会话已失效，请重新登录", "kicked", wsCloseKicked
 			checkCtx, cancelCheck := context.WithTimeout(context.Background(), 3*time.Second)
-			if u, err := a.store.UserByID(checkCtx, user.ID); err == nil && u.BannedAt.Valid {
+			if st, err := a.store.ServiceState(checkCtx); err == nil && !st.Online {
+				code, msg, reason, closeCode = serviceOfflineErrorCode, serviceOfflineMessage, serviceOfflineErrorCode, wsCloseServiceOffline
+			} else if u, err := a.store.UserByID(checkCtx, user.ID); err == nil && u.BannedAt.Valid {
 				code, msg, reason, closeCode = "banned", "该账号已被封禁", "banned", wsCloseBanned
 			}
 			cancelCheck()
@@ -70,6 +105,23 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 			a.log.Error("websocket post-upgrade revalidation failed", "err", revalErr)
 			a.hub.kickClient(client, "internal_error", "服务暂时不可用", "error", websocket.CloseInternalServerErr)
 		}
+		a.hub.run(client)
+		return
+	}
+	// Record the authenticated WebSocket establishment IP (source "ws") before
+	// the welcome frame. If persistence fails, do not leave a half-initialized
+	// connection in the Hub.
+	recCtx, cancelRec := context.WithTimeout(context.Background(), 3*time.Second)
+	recErr := a.store.RecordUserIPIfOnline(recCtx, user.ID, ip, IPSourceWS, time.Now())
+	cancelRec()
+	if recErr != nil {
+		if errors.Is(recErr, ErrServiceOffline) {
+			a.hub.kickClient(client, serviceOfflineErrorCode, serviceOfflineMessage, serviceOfflineErrorCode, wsCloseServiceOffline)
+			a.hub.run(client)
+			return
+		}
+		a.log.Error("websocket record IP failed", "err", recErr)
+		a.hub.kickClient(client, "internal_error", "服务暂时不可用", "error", websocket.CloseInternalServerErr)
 		a.hub.run(client)
 		return
 	}

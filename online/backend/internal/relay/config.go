@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	Version         = "0.2.0"
+	Version         = "0.3.0"
 	ProtocolVersion = 1
 	cookieName      = "__Host-sid"
 	adminCookieName = "__Host-sidadmin"
@@ -35,26 +35,27 @@ type ArgonParams struct {
 // Config is the complete runtime configuration. Duration/int limits are kept
 // here so tests can tighten them without changing production defaults.
 type Config struct {
-	Addr             string
-	DBPath           string
-	CookieSecure     bool
-	AllowedOrigins   []string
-	SessionTTL       time.Duration
-	LoginIPBurst     float64
-	LoginIPRefill    float64
-	RegisterIPBurst  float64
-	RegisterIPRefill float64
-	WSMaxPerIP       int
-	WSMaxTotal       int
-	WSMaxMessage     int64
-	WSStateBurst     float64
-	WSStateRefill    float64
-	MoveMaxSpeed     float64
-	MoveBurst        float64
-	Argon            ArgonParams
-	LoginMaxFailures int
-	LoginLockBase    time.Duration
-	LoginLockMax     time.Duration
+	Addr              string
+	DBPath            string
+	CookieSecure      bool
+	AllowedOrigins    []string
+	TrustedProxyCIDRs []string
+	SessionTTL        time.Duration
+	LoginIPBurst      float64
+	LoginIPRefill     float64
+	RegisterIPBurst   float64
+	RegisterIPRefill  float64
+	WSMaxPerIP        int
+	WSMaxTotal        int
+	WSMaxMessage      int64
+	WSStateBurst      float64
+	WSStateRefill     float64
+	MoveMaxSpeed      float64
+	MoveBurst         float64
+	Argon             ArgonParams
+	LoginMaxFailures  int
+	LoginLockBase     time.Duration
+	LoginLockMax      time.Duration
 
 	// Admin panel. Disabled unless both ADMIN_USERNAME and an admin hash are set.
 	AdminEnabled      bool
@@ -72,21 +73,22 @@ type Config struct {
 // DefaultConfig returns security-first defaults for the 2C/4G relay host.
 func DefaultConfig() Config {
 	return Config{
-		Addr:             "127.0.0.1:8080",
-		DBPath:           "./data/app.db",
-		CookieSecure:     true,
-		SessionTTL:       7 * 24 * time.Hour,
-		LoginIPBurst:     30,
-		LoginIPRefill:    0.5,
-		RegisterIPBurst:  10,
-		RegisterIPRefill: 0.2,
-		WSMaxPerIP:       128,
-		WSMaxTotal:       256,
-		WSMaxMessage:     8 * 1024,
-		WSStateBurst:     20,
-		WSStateRefill:    20,
-		MoveMaxSpeed:     12,
-		MoveBurst:        24,
+		Addr:              "127.0.0.1:8080",
+		DBPath:            "./data/app.db",
+		CookieSecure:      true,
+		TrustedProxyCIDRs: []string{"127.0.0.0/8", "::1/128"},
+		SessionTTL:        7 * 24 * time.Hour,
+		LoginIPBurst:      30,
+		LoginIPRefill:     0.5,
+		RegisterIPBurst:   10,
+		RegisterIPRefill:  0.2,
+		WSMaxPerIP:        128,
+		WSMaxTotal:        256,
+		WSMaxMessage:      8 * 1024,
+		WSStateBurst:      20,
+		WSStateRefill:     20,
+		MoveMaxSpeed:      12,
+		MoveBurst:         24,
 		Argon: ArgonParams{
 			Memory:      64 * 1024, // 64 MiB
 			Iterations:  2,
@@ -133,6 +135,19 @@ func LoadConfig() (Config, error) {
 				return Config{}, fmt.Errorf("ALLOWED_ORIGINS: %w", err)
 			}
 			c.AllowedOrigins = append(c.AllowedOrigins, o)
+		}
+	}
+	if v, ok := os.LookupEnv("TRUST_PROXY_CIDRS"); ok {
+		raw := strings.TrimSpace(v)
+		c.TrustedProxyCIDRs = nil
+		if raw != "" {
+			for _, part := range strings.Split(raw, ",") {
+				part = strings.TrimSpace(part)
+				if part == "" {
+					continue
+				}
+				c.TrustedProxyCIDRs = append(c.TrustedProxyCIDRs, part)
+			}
 		}
 	}
 	if v, ok := os.LookupEnv("SESSION_TTL_HOURS"); ok {
@@ -302,6 +317,11 @@ func (c Config) Validate() error {
 	for _, o := range c.AllowedOrigins {
 		if _, err := normalizeOrigin(o); err != nil {
 			return fmt.Errorf("invalid allowed origin: %w", err)
+		}
+	}
+	for _, cidr := range c.TrustedProxyCIDRs {
+		if _, err := parseTrustedProxyCIDR(cidr); err != nil {
+			return fmt.Errorf("TRUST_PROXY_CIDRS: %w", err)
 		}
 	}
 	return nil

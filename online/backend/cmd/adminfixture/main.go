@@ -23,6 +23,21 @@ import (
 
 var demoUsers = []string{"demo_linxia", "demo_chenyu", "demo_zhouan", "demo_suqing", "demo_hechuan", "demo_songwei", "demo_tangning", "demo_guyan"}
 
+// Documentation-only addresses (RFC 5737 IPv4 ranges and RFC 3849 2001:db8::/32)
+// used as X-Forwarded-For on loopback fixture requests. They are fictional, not
+// production or real user addresses, and make the admin UI IP history visible.
+var fixtureRegisterIP = map[string]string{
+	"demo_linxia": "203.0.113.10", "demo_chenyu": "203.0.113.11", "demo_zhouan": "203.0.113.12", "demo_suqing": "203.0.113.13",
+	"demo_hechuan": "203.0.113.15", "demo_songwei": "203.0.113.16", "demo_tangning": "203.0.113.17", "demo_guyan": "203.0.113.18",
+}
+var fixtureLoginIP = map[string]string{
+	"demo_linxia": "198.51.100.21", "demo_chenyu": "198.51.100.22", "demo_zhouan": "198.51.100.23", "demo_suqing": "203.0.113.13",
+	"demo_hechuan": "198.51.100.25", "demo_songwei": "203.0.113.16", "demo_tangning": "198.51.100.27", "demo_guyan": "203.0.113.18",
+}
+var fixtureWSIP = map[string]string{
+	"demo_linxia": "2001:db8:10::21", "demo_chenyu": "2001:db8:10::22", "demo_zhouan": "2001:db8:10::23", "demo_songwei": "2001:db8:10::26",
+}
+
 type apiResult struct {
 	status  int
 	body    []byte
@@ -133,8 +148,8 @@ func sendJSON(conn *websocket.Conn, v any) error {
 	return conn.WriteMessage(websocket.TextMessage, b)
 }
 
-func dialWS(base, cookie string) (*websocket.Conn, error) {
-	h := http.Header{"Cookie": {cookie}, "Origin": {base}}
+func dialWS(base, cookie, xff string) (*websocket.Conn, error) {
+	h := http.Header{"Cookie": {cookie}, "Origin": {base}, "X-Forwarded-For": {xff}}
 	conn, resp, err := websocket.DefaultDialer.Dial(wsURL(base), h)
 	if err != nil {
 		if resp != nil {
@@ -177,7 +192,8 @@ func main() {
 		if err != nil {
 			fail("random password: %v", err)
 		}
-		r, err := httpCall(*base, http.MethodPost, "/api/auth/register", "", map[string]string{"username": name, "password": pw}, nil)
+		r, err := httpCall(*base, http.MethodPost, "/api/auth/register", "", map[string]string{"username": name, "password": pw},
+			map[string]string{"X-Forwarded-For": fixtureRegisterIP[name]})
 		if err != nil || r.status != http.StatusCreated {
 			fail("register %s: err=%v status=%d body=%s", name, err, r.status, r.body)
 		}
@@ -190,7 +206,8 @@ func main() {
 			fail("decode register %s: %v", name, err)
 		}
 		// Login once so last_login_at is populated and the demo shows recent activity.
-		lr, err := httpCall(*base, http.MethodPost, "/api/auth/login", "", map[string]string{"username": name, "password": pw}, nil)
+		lr, err := httpCall(*base, http.MethodPost, "/api/auth/login", "", map[string]string{"username": name, "password": pw},
+			map[string]string{"X-Forwarded-For": fixtureLoginIP[name]})
 		if err != nil || lr.status != http.StatusOK {
 			fail("login %s: err=%v status=%d body=%s", name, err, lr.status, lr.body)
 		}
@@ -202,7 +219,7 @@ func main() {
 	}
 
 	// Online fixture 1: room creator; online fixture 2: joins their room.
-	connA, err := dialWS(*base, users["demo_linxia"].cookie)
+	connA, err := dialWS(*base, users["demo_linxia"].cookie, fixtureWSIP["demo_linxia"])
 	if err != nil {
 		fail("ws demo_linxia: %v", err)
 	}
@@ -210,7 +227,7 @@ func main() {
 	if _, err := readType(connA, "welcome"); err != nil {
 		fail("welcome demo_linxia: %v", err)
 	}
-	connB, err := dialWS(*base, users["demo_chenyu"].cookie)
+	connB, err := dialWS(*base, users["demo_chenyu"].cookie, fixtureWSIP["demo_chenyu"])
 	if err != nil {
 		fail("ws demo_chenyu: %v", err)
 	}
@@ -237,7 +254,7 @@ func main() {
 	}
 
 	// Online fixture 3: authenticated WS, deliberately not in a room.
-	connC, err := dialWS(*base, users["demo_zhouan"].cookie)
+	connC, err := dialWS(*base, users["demo_zhouan"].cookie, fixtureWSIP["demo_zhouan"])
 	if err != nil {
 		fail("ws demo_zhouan: %v", err)
 	}
@@ -251,7 +268,7 @@ func main() {
 
 	// Online fixture 4: a second idle WS used by the browser test to verify that
 	// a server-side disconnect lowers the UI counters through 2s polling alone.
-	connD, err := dialWS(*base, users["demo_songwei"].cookie)
+	connD, err := dialWS(*base, users["demo_songwei"].cookie, fixtureWSIP["demo_songwei"])
 	if err != nil {
 		fail("ws demo_songwei: %v", err)
 	}

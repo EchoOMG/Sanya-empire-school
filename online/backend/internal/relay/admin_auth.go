@@ -269,7 +269,7 @@ func (a *App) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ip := clientIP(r)
+	ip := a.clientIP(r)
 	if ok, retry := a.adminLoginIP.take(ip, time.Now()); !ok {
 		setRetryAfter(w, retry)
 		writeAPIError(w, apiError{status: http.StatusTooManyRequests, code: "admin_rate_limited", message: "管理员登录尝试过于频繁，请稍后重试"})

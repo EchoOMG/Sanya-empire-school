@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -22,12 +23,13 @@ import (
 
 // App owns all relay dependencies and implements http.Handler.
 type App struct {
-	cfg      Config
-	log      *slog.Logger
-	store    *Store
-	hub      *Hub
-	mux      *http.ServeMux
-	upgrader websocket.Upgrader
+	cfg            Config
+	log            *slog.Logger
+	store          *Store
+	hub            *Hub
+	mux            *http.ServeMux
+	upgrader       websocket.Upgrader
+	trustedProxies []netip.Prefix
 
 	loginIP    *IPLimiter
 	registerIP *IPLimiter
@@ -80,17 +82,23 @@ func NewApp(cfg Config, log *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	trustedProxies, err := parseTrustedProxies(cfg.TrustedProxyCIDRs)
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("invalid trusted proxy configuration: %w", err)
+	}
 
 	a := &App{
-		cfg:        cfg,
-		log:        log,
-		store:      store,
-		loginIP:    newIPLimiter(cfg.LoginIPBurst, cfg.LoginIPRefill),
-		registerIP: newIPLimiter(cfg.RegisterIPBurst, cfg.RegisterIPRefill),
-		loginGuard: newLoginGuard(cfg.LoginMaxFailures, cfg.LoginLockBase, cfg.LoginLockMax),
-		hashSem:    make(chan struct{}, cfg.Argon.Concurrency),
-		dummyHash:  dummy,
-		argon:      params,
+		cfg:            cfg,
+		log:            log,
+		store:          store,
+		loginIP:        newIPLimiter(cfg.LoginIPBurst, cfg.LoginIPRefill),
+		registerIP:     newIPLimiter(cfg.RegisterIPBurst, cfg.RegisterIPRefill),
+		loginGuard:     newLoginGuard(cfg.LoginMaxFailures, cfg.LoginLockBase, cfg.LoginLockMax),
+		hashSem:        make(chan struct{}, cfg.Argon.Concurrency),
+		dummyHash:      dummy,
+		argon:          params,
+		trustedProxies: trustedProxies,
 	}
 	if cfg.AdminEnabled {
 		a.adminLoginIP = newIPLimiter(cfg.AdminIPBurst, cfg.AdminIPRefill)
@@ -110,6 +118,8 @@ func NewApp(cfg Config, log *slog.Logger) (*App, error) {
 
 	a.mux = http.NewServeMux()
 	a.mux.HandleFunc("GET /api/healthz", a.handleHealthz)
+	a.mux.HandleFunc("GET /healthz", a.handleHealthzPlain)
+	a.mux.HandleFunc("GET /api/service/status", a.handleServiceStatus)
 	a.mux.HandleFunc("POST /api/auth/register", a.handleRegister)
 	a.mux.HandleFunc("POST /api/auth/login", a.handleLogin)
 	a.mux.HandleFunc("POST /api/auth/logout", a.handleLogout)
@@ -154,7 +164,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"method", r.Method,
 		"path", r.URL.Path,
 		"status", status,
-		"ip", clientIP(r),
+		"ip", a.clientIP(r),
 		"duration_ms", time.Since(start).Milliseconds(),
 	)
 }
@@ -274,6 +284,15 @@ func (a *App) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleHealthzPlain mirrors Caddy's lightweight /healthz response and stays
+// 200 even while the player-facing kill switch is offline. Caddy serves this
+// directly in production; the backend route supports direct/local probes.
+func (a *App) handleHealthzPlain(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "ok")
 }
 
 func setRetryAfter(w http.ResponseWriter, seconds int) {

@@ -348,6 +348,27 @@ func (h *Hub) DisconnectUser(userID int64, errCode, errMessage, closeReason stri
 	return len(targets)
 }
 
+// DisconnectAllPlayers atomically unlinks every live player WebSocket from the
+// Hub (presence counters drop to zero, rooms are detached with peer_left) and
+// then queues error + Close to every connection. It is used by the global
+// service-offline kill switch. As with DisconnectUser, removed connections drop
+// any buffered frames and cannot re-enter rooms while the Close is in flight.
+func (h *Hub) DisconnectAllPlayers(errCode, errMessage, closeReason string, closeCode int) int {
+	errJSON := encodeMessage(wsErrorMsg{Type: "error", Code: errCode, Message: errMessage})
+	h.mu.Lock()
+	var targets []*wsClient
+	for c := range h.clients {
+		if h.unlinkLocked(c) {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range targets {
+		c.gracefulKick(errJSON, closeCode, closeReason)
+	}
+	return len(targets)
+}
+
 // UserPresence is the online footprint of one account in Hub snapshots.
 type UserPresence struct {
 	Connections int

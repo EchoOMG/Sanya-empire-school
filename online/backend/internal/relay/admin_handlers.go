@@ -93,6 +93,12 @@ func (a *App) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.handleAdminAudit(w, r)
+	case path == "service/offline" || path == "service/online":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		a.handleAdminServiceSwitch(w, r, sess, path == "service/offline")
 	default:
 		if m := adminActionPathRE.FindStringSubmatch(path); m != nil {
 			if r.Method != http.MethodPost {
@@ -154,6 +160,12 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, sess adminSession) {
 		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
 		return
 	}
+	serviceState, err := a.store.ServiceState(ctx)
+	if err != nil {
+		a.log.Error("admin overview service state failed", "err", err)
+		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
+		return
+	}
 	connected, onlineConnections, inRoomUsers, roomCount := a.hub.PresenceSnapshot()
 	info := adminSessionResponseFrom(sess)
 	writeJSON(w, http.StatusOK, struct {
@@ -163,6 +175,8 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, sess adminSession) {
 		OnlineConnections int         `json:"onlineConnections"`
 		InRoomUsers       int         `json:"inRoomUsers"`
 		RoomCount         int         `json:"roomCount"`
+		ServiceOnline     bool        `json:"serviceOnline"`
+		OfflineSince      *string     `json:"offlineSince"`
 		ServerTime        string      `json:"serverTime"`
 		Admin             adminPublic `json:"admin"`
 		ExpiresAt         string      `json:"expiresAt"`
@@ -174,6 +188,8 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, sess adminSession) {
 		OnlineConnections: onlineConnections,
 		InRoomUsers:       inRoomUsers,
 		RoomCount:         roomCount,
+		ServiceOnline:     serviceState.Online,
+		OfflineSince:      nullUnixUTC(serviceState.OfflineSince),
 		ServerTime:        time.Now().UTC().Format(time.RFC3339),
 		Admin:             info.Admin,
 		ExpiresAt:         info.ExpiresAt,
@@ -181,19 +197,29 @@ func (a *App) handleAdminOverview(w http.ResponseWriter, sess adminSession) {
 	})
 }
 
+type adminUserIPView struct {
+	IP          string `json:"ip"`
+	FirstSeenAt string `json:"firstSeenAt"`
+	LastSeenAt  string `json:"lastSeenAt"`
+	LastSource  string `json:"lastSource"`
+	SeenCount   int64  `json:"seenCount"`
+}
+
 type adminUserView struct {
-	ID            int64   `json:"id"`
-	Username      string  `json:"username"`
-	CreatedAt     string  `json:"createdAt"`
-	LastLoginAt   *string `json:"lastLoginAt"`
-	Banned        bool    `json:"banned"`
-	BannedAt      *string `json:"bannedAt"`
-	BannedReason  string  `json:"bannedReason"`
-	BannedBy      string  `json:"bannedBy"`
-	Online        bool    `json:"online"`
-	WSConnections int     `json:"wsConnections"`
-	InRoom        bool    `json:"inRoom"`
-	RoomCode      string  `json:"roomCode"`
+	ID            int64             `json:"id"`
+	Username      string            `json:"username"`
+	CreatedAt     string            `json:"createdAt"`
+	LastLoginAt   *string           `json:"lastLoginAt"`
+	Banned        bool              `json:"banned"`
+	BannedAt      *string           `json:"bannedAt"`
+	BannedReason  string            `json:"bannedReason"`
+	BannedBy      string            `json:"bannedBy"`
+	Online        bool              `json:"online"`
+	WSConnections int               `json:"wsConnections"`
+	InRoom        bool              `json:"inRoom"`
+	RoomCode      string            `json:"roomCode"`
+	LastIP        string            `json:"lastIp"`
+	IPs           []adminUserIPView `json:"ips"`
 }
 
 func (a *App) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
@@ -221,6 +247,12 @@ func (a *App) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
 		return
 	}
+	ipsByUser, err := a.store.ListAllUserIPs(ctx)
+	if err != nil {
+		a.log.Error("admin users IP list failed", "err", err)
+		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
+		return
+	}
 	connected, _, _, _ := a.hub.PresenceSnapshot()
 	qLower := strings.ToLower(q)
 	filtered := make([]adminUserView, 0, len(users))
@@ -243,6 +275,20 @@ func (a *App) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
+		ips := make([]adminUserIPView, 0, len(ipsByUser[u.ID]))
+		for _, rec := range ipsByUser[u.ID] {
+			ips = append(ips, adminUserIPView{
+				IP:          rec.IP,
+				FirstSeenAt: formatUnixMillisUTC(rec.FirstSeenAt),
+				LastSeenAt:  formatUnixMillisUTC(rec.LastSeenAt),
+				LastSource:  rec.LastSource,
+				SeenCount:   rec.SeenCount,
+			})
+		}
+		lastIP := ""
+		if len(ips) > 0 {
+			lastIP = ips[0].IP
+		}
 		view := adminUserView{
 			ID:            u.ID,
 			Username:      u.Username,
@@ -254,6 +300,8 @@ func (a *App) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			WSConnections: p.Connections,
 			InRoom:        p.InRoom,
 			RoomCode:      p.RoomCode,
+			LastIP:        lastIP,
+			IPs:           ips,
 		}
 		if banned {
 			view.BannedReason = u.BanReason.String
@@ -278,7 +326,7 @@ type adminAuditView struct {
 	ID             int64  `json:"id"`
 	AdminName      string `json:"adminName"`
 	Action         string `json:"action"`
-	TargetUserID   int64  `json:"targetUserId"`
+	TargetUserID   *int64 `json:"targetUserId"`
 	TargetUsername string `json:"targetUsername"`
 	Reason         string `json:"reason"`
 	CreatedAt      string `json:"createdAt"`
@@ -304,11 +352,16 @@ func (a *App) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]adminAuditView, 0, len(rows))
 	for _, rec := range rows {
+		var targetID *int64
+		if rec.TargetUserID.Valid {
+			id := rec.TargetUserID.Int64
+			targetID = &id
+		}
 		items = append(items, adminAuditView{
 			ID:             rec.ID,
 			AdminName:      rec.AdminName,
 			Action:         rec.Action,
-			TargetUserID:   rec.TargetUserID,
+			TargetUserID:   targetID,
 			TargetUsername: rec.TargetUsername,
 			Reason:         rec.Reason,
 			CreatedAt:      formatUnixUTC(rec.CreatedAt),

@@ -16,7 +16,11 @@ const isWindows = process.platform === "win32";
 const exeName = (name) => (isWindows ? name + ".exe" : name);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const screenshotsDir = path.join(repoRoot, "admin_ui", "screenshots");
+const screenshotsDir = process.env.ADMIN_UI_SCREENSHOT_DIR
+  ? path.resolve(process.env.ADMIN_UI_SCREENSHOT_DIR)
+  : path.join(repoRoot, "admin_ui", "screenshots");
+const desktopWidth = Number.parseInt(process.env.ADMIN_UI_WIDTH || "1440", 10);
+const desktopHeight = Number.parseInt(process.env.ADMIN_UI_HEIGHT || "1000", 10);
 fs.mkdirSync(screenshotsDir, { recursive: true });
 const logLines = [];
 function logLine(text) {
@@ -136,7 +140,9 @@ let fixtureErr = "";
 let chromeErr = "";
 
 async function main() {
-  const relayExe = path.join(repoRoot, "dist", exeName("sanya-relay-windows-amd64"));
+  const relayExe = process.env.RELAY_BIN
+    ? path.resolve(process.env.RELAY_BIN)
+    : path.join(repoRoot, "dist", exeName("sanya-relay-windows-amd64"));
   if (!fs.existsSync(relayExe)) {
     throw new Error("relay Windows build not found: " + relayExe);
   }
@@ -240,7 +246,7 @@ async function main() {
     "--remote-allow-origins=*",
     "--remote-debugging-port=" + debugPort,
     "--user-data-dir=" + profileDir,
-    "--window-size=1440,1000",
+    "--window-size=" + desktopWidth + "," + desktopHeight,
     "about:blank"
   ], { stdio: ["ignore", "ignore", "pipe"] });
   chrome.stderr.on("data", (d) => { chromeErr += String(d); });
@@ -289,7 +295,7 @@ async function main() {
   await cdp.send("Runtime.enable");
   await cdp.send("Log.enable");
   await cdp.send("Network.enable");
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: desktopWidth, height: desktopHeight, deviceScaleFactor: 1, mobile: false });
 
   async function evaluate(expression) {
     const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
@@ -338,6 +344,9 @@ async function main() {
   }
 
   async function screenshot(name, fullPage = false) {
+    // Let short CSS panel/modal open animations finish so captures never show
+    // a mid-transition frame (e.g. a half-opacity confirmation dialog).
+    await sleep(220);
     let lastErr = null;
     for (let attempt = 0; attempt < 6; attempt++) {
       try {
@@ -361,6 +370,18 @@ async function main() {
 
   async function waitToastsGone() {
     await waitFor("toasts auto-dismiss", "document.getElementById('toast-stack').children.length === 0", 8000, 100);
+  }
+
+  async function checkMechanicalStyles(label) {
+    const audit = await evaluate("(() => { const sels = '.login-card,.login-grid,.machine-plate,.field-code,.panel,.stat-card,.btn,.btn-estop,.seg-btn,.segmented,.search-wrap input,.user-avatar,.badge,.mini-badge,.ip-entry,.ip-flag,.modal,.modal-icon,.modal-fixed-note,.icon-btn,.toast,.service-bar'; const bad = []; let checked = 0; let maxRadius = 0; for (const el of document.querySelectorAll(sels)) { const cs = getComputedStyle(el); for (const m of String(cs.borderRadius || '0').matchAll(/[0-9.]+/g)) { const v = parseFloat(m[0]); checked++; if (v > maxRadius) maxRadius = v; if (v > 2.01) bad.push('radius:' + el.className + ':' + cs.borderRadius); } const bf = cs.backdropFilter || cs.webkitBackdropFilter || 'none'; if (bf !== 'none' && bf !== '') bad.push('backdrop:' + el.className + ':' + bf); } return { checked, maxRadius, bad, glass: document.querySelectorAll('.glass').length }; })()");
+    ok(audit.bad.length === 0 && audit.glass === 0 && audit.maxRadius <= 2.01, "mechanical style audit (" + label + "): " + audit.checked + " radii checked, max=" + audit.maxRadius + "px, no glass/backdrop-filter");
+  }
+
+  async function checkDesktopWidth(width, height, label) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await sleep(260);
+    const m = await evaluate("(() => { const cards = Array.from(document.querySelectorAll('.stats-grid .stat-card')).map(el => el.getBoundingClientRect()); const top = document.querySelector('.topbar').getBoundingClientRect(); const hero = document.querySelector('.hero-row').getBoundingClientRect(); return { innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth, cards: cards.length, cardsInside: cards.every(r => r.left >= -0.5 && r.right <= window.innerWidth + 0.5), topInside: top.left >= -0.5 && top.right <= window.innerWidth + 0.5, heroInside: hero.left >= -0.5 && hero.right <= window.innerWidth + 0.5 }; })()");
+    ok(m.scrollWidth <= m.innerWidth + 1 && m.cards === 4 && m.cardsInside && m.topInside && m.heroInside, "desktop " + label + " " + width + "x" + height + ": no overflow; topbar, hero and 4 stat cards fit viewport (scrollWidth=" + m.scrollWidth + ")");
   }
 
   // 1. First visit shows login screen without an error banner.
@@ -397,6 +418,24 @@ async function main() {
   ok(snap.bodyText.includes("<script>window.__xss=1</script> 演示：多次违规"), "script-looking ban reason is displayed as literal text via textContent");
   ok(snap.cookieVisible.indexOf("sidadmin") === -1 && snap.localLen === 0 && snap.sessionLen === 0, "HttpOnly admin cookie not readable from JS; localStorage and sessionStorage empty");
   ok(snap.hasPassword === false, "admin password never appears in rendered dashboard");
+  const ipSnap = await evaluate("(() => { const rowOf = name => Array.from(document.querySelectorAll('#users-body tr')).find(tr => tr.querySelector('.user-name')?.textContent === name); const lin = rowOf('demo_linxia'); const su = rowOf('demo_suqing'); const headers = Array.from(document.querySelectorAll('.users-table thead th')).map(th => th.textContent.trim()); const linIPs = lin ? Array.from(lin.querySelectorAll('.ip-entry')).map(e => ({ ip: e.querySelector('.ip-addr')?.textContent || '', text: e.innerText })) : []; return { headers, linText: lin ? lin.innerText : '', linIPs, suIPs: su ? Array.from(su.querySelectorAll('.ip-entry')).map(e => e.innerText) : [], tableHasLoopback: document.getElementById('users-body').innerText.includes('127.0.0.1'), ipScripts: document.querySelectorAll('#users-body .ip-cell script').length }; })()");
+  ok(ipSnap.headers.includes("IP 地址") && ipSnap.linIPs.length === 3 && ipSnap.linIPs[0].ip === "2001:db8:10::21" && ipSnap.linIPs[0].text.includes("最新") && ipSnap.linIPs[0].text.includes("WS 建立"), "IP column is present and shows latest fixture IP first with source label (demo_linxia: ws IPv6)");
+  ok(ipSnap.linText.includes("203.0.113.10") && ipSnap.linText.includes("198.51.100.21") && ipSnap.linText.includes("2001:db8:10::21") && ipSnap.linText.includes("注册") && ipSnap.linText.includes("登录"), "all distinct IPv4/IPv6 history for demo_linxia is visible with source annotations");
+  ok(ipSnap.suIPs.length === 1 && ipSnap.suIPs[0].includes("203.0.113.13") && ipSnap.suIPs[0].includes("2 次"), "repeat IP stays one row and shows seen count (demo_suqing: 2 次)");
+  ok(ipSnap.tableHasLoopback === false && ipSnap.ipScripts === 0, "fixture IP column uses documentation IPs only and contains no injected script nodes");
+  await checkMechanicalStyles("dashboard");
+  const desktopSizes = [[desktopWidth, desktopHeight, "target"], [1440, 900, "regression"], [1600, 1000, "regression"]];
+  const seenSizes = new Set();
+  for (const [w, h, label] of desktopSizes) {
+    const key = w + "x" + h;
+    if (seenSizes.has(key)) {
+      continue;
+    }
+    seenSizes.add(key);
+    await checkDesktopWidth(w, h, label);
+  }
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: desktopWidth, height: desktopHeight, deviceScaleFactor: 1, mobile: false });
+  await sleep(300);
   await screenshot("03-dashboard.png", true);
 
   // 4. Search and status filter are instant client-side operations.
@@ -455,6 +494,8 @@ async function main() {
   const banAudit = await evaluate("document.querySelector('#audit-body tr').innerText");
   ok(banAudit.includes("demo_linxia") && banAudit.includes("演示封禁：破坏课堂秩序") && banAudit.includes("封禁"), "ban updates table/stats immediately and writes audit row");
   ok((await evaluate("document.getElementById('toast-stack').innerText")).includes("已封禁 demo_linxia"), "ban success toast names the target user");
+  await checkMechanicalStyles("ban-applied-modal-hidden-toast");
+  await screenshot("05b-ban-applied-toast.png", true);
   await waitToastsGone();
 
   // 8. Unban demo_hechuan, confirm normal state returns and XSS-looking data stayed inert.
@@ -471,13 +512,53 @@ async function main() {
   await waitToastsGone();
   await screenshot("06-after-actions.png", true);
 
-  // 9. Responsive mobile viewport check and screenshot.
+  // 8b. Global service kill switch: emergency-stop button, confirmation,
+  // offline state + toast + audit, restore, and old connections stay dead.
+  const serviceInit = await evaluate("(() => ({ offline: document.getElementById('service-bar').classList.contains('is-offline'), kicker: document.getElementById('service-kicker').textContent, label: document.getElementById('service-toggle-label').textContent, online: document.getElementById('stat-online').textContent.trim() }))()");
+  ok(serviceInit.offline === false && serviceInit.kicker.includes("SERVICE ONLINE // 联机服务运行中") && serviceInit.label === "一键下线" && serviceInit.online === "1", "service control bar starts online with emergency-stop button 一键下线");
+
+  await clickSelector("#service-toggle-btn");
+  await waitFor("service offline modal", "!document.getElementById('modal-backdrop').classList.contains('hidden') && document.getElementById('modal-title').textContent === '确认下线联机服务'", 3000);
+  const offlineModal = await evaluate("(() => ({ target: document.getElementById('modal-target').textContent, uid: document.getElementById('modal-uid').textContent, impact: document.getElementById('modal-impact').textContent, fixed: document.getElementById('modal-fixed-reason').textContent, noteVisible: !document.getElementById('modal-service-note').classList.contains('hidden'), reasonHidden: document.getElementById('modal-reason').classList.contains('hidden'), confirm: document.getElementById('modal-confirm').textContent, iconClass: document.getElementById('modal-icon').className }))()");
+  ok(offlineModal.target === "全站所有玩家" && offlineModal.uid === "SCOPE // GLOBAL" && offlineModal.impact.includes("将立即断开所有在线玩家、注销全部玩家登录会话并阻止新注册/登录/联机；管理员后台不受影响。") && offlineModal.noteVisible && offlineModal.fixed === "管理员一键下线" && offlineModal.reasonHidden && offlineModal.confirm === "确认下线" && offlineModal.iconClass.includes("tone-ban"), "one-click offline confirmation explains global player impact, admin immunity and fixed system audit reason");
+  await screenshot("10-service-offline-confirm.png");
+  await clickSelector("#modal-confirm");
+  await waitFor("service offline applied", "document.getElementById('modal-backdrop').classList.contains('hidden') && document.getElementById('service-bar').classList.contains('is-offline') && document.getElementById('service-kicker').textContent.includes('SERVICE OFFLINE // 联机已下线') && document.getElementById('stat-online').textContent.trim() === '0' && document.getElementById('stat-room').textContent.trim() === '0' && document.getElementById('stat-online-sub').textContent.includes('0 条') && document.getElementById('service-toggle-label').textContent === '恢复联机'", 8000);
+  const offlineState = await evaluate("(() => { const rows = Array.from(document.querySelectorAll('#users-body tr')); return { kicker: document.getElementById('service-kicker').textContent, detail: document.getElementById('service-detail').textContent, label: document.getElementById('service-toggle-label').textContent, toast: document.getElementById('toast-stack').innerText, topAudit: document.querySelector('#audit-body tr')?.innerText || '', auditRows: document.querySelectorAll('#audit-body tr').length, total: document.getElementById('stat-total').textContent.trim(), banned: document.getElementById('stat-banned').textContent.trim(), onlineRows: rows.filter(r => r.querySelector('.online-text')?.textContent === '在线').length, badges: document.querySelectorAll('#users-body .mini-badge').length, xss: typeof window.__xss, scripts: document.querySelectorAll('#users-body script, #audit-body script').length }; })()");
+  ok(offlineState.kicker === "SERVICE OFFLINE // 联机已下线" && offlineState.detail.includes("下线时间") && offlineState.detail.includes("管理员后台保持可用") && offlineState.label === "恢复联机" && offlineState.toast.includes("联机服务已下线"), "offline state shows SERVICE OFFLINE strip, offline time, 恢复联机 button and success toast");
+  ok(offlineState.auditRows === 5 && offlineState.topAudit.includes("一键下线") && offlineState.topAudit.includes("全站") && offlineState.topAudit.includes("管理员一键下线") && offlineState.topAudit.includes("SCOPE // GLOBAL") && !offlineState.topAudit.includes("#null") && offlineState.xss === "undefined" && offlineState.scripts === 0, "service_offline audit row shows 全站/fixed reason without #null and stays text-safe");
+  ok(offlineState.onlineRows === 0 && offlineState.badges === 0 && offlineState.total === "8" && offlineState.banned === "1", "offline clears all online counts/badges while keeping account totals and banned state visible");
+  await checkMechanicalStyles("service-offline-toast");
+  await screenshot("11-service-offline-toast-audit.png", true);
+  await waitToastsGone();
+  await screenshot("12-service-offline-clean.png", true);
+
+  await clickSelector("#service-toggle-btn");
+  await waitFor("service online modal", "!document.getElementById('modal-backdrop').classList.contains('hidden') && document.getElementById('modal-title').textContent === '确认恢复联机服务'", 3000);
+  const onlineModal = await evaluate("(() => ({ target: document.getElementById('modal-target').textContent, impact: document.getElementById('modal-impact').textContent, fixed: document.getElementById('modal-fixed-reason').textContent, confirm: document.getElementById('modal-confirm').textContent, iconClass: document.getElementById('modal-icon').className }))()");
+  ok(onlineModal.target === "全站所有玩家" && onlineModal.impact.includes("旧会话不会恢复") && onlineModal.impact.includes("重新登录") && onlineModal.fixed === "管理员一键恢复联机" && onlineModal.confirm === "确认恢复联机" && onlineModal.iconClass.includes("tone-unban"), "restore confirmation explains old sessions are not revived and uses fixed restore audit reason");
+  await screenshot("13-service-online-confirm.png");
+  await clickSelector("#modal-confirm");
+  await waitFor("service online applied", "document.getElementById('modal-backdrop').classList.contains('hidden') && !document.getElementById('service-bar').classList.contains('is-offline') && document.getElementById('service-kicker').textContent.includes('SERVICE ONLINE // 联机服务运行中') && document.getElementById('service-toggle-label').textContent === '一键下线' && document.getElementById('stat-online').textContent.trim() === '0' && document.getElementById('stat-total').textContent.trim() === '8' && document.getElementById('stat-banned').textContent.trim() === '1'", 8000);
+  const onlineState = await evaluate("(() => { const rows = Array.from(document.querySelectorAll('#users-body tr')); return { kicker: document.getElementById('service-kicker').textContent, detail: document.getElementById('service-detail').textContent, label: document.getElementById('service-toggle-label').textContent, toast: document.getElementById('toast-stack').innerText, topAudit: document.querySelector('#audit-body tr')?.innerText || '', auditRows: document.querySelectorAll('#audit-body tr').length, onlineRows: rows.filter(r => r.querySelector('.online-text')?.textContent === '在线').length, xss: typeof window.__xss }; })()");
+  ok(onlineState.kicker === "SERVICE ONLINE // 联机服务运行中" && onlineState.label === "一键下线" && onlineState.toast.includes("联机服务已恢复"), "restore returns bar/button to online state and shows success toast");
+  ok(onlineState.auditRows === 6 && onlineState.topAudit.includes("恢复联机") && onlineState.topAudit.includes("全站") && onlineState.topAudit.includes("管理员一键恢复联机") && onlineState.topAudit.includes("SCOPE // GLOBAL") && !onlineState.topAudit.includes("#null") && onlineState.xss === "undefined", "service_online audit row uses 全站 and fixed reason; XSS probe remains inert");
+  ok(onlineState.onlineRows === 0, "after recovery old player connections are gone; online count restarts from zero until players log in again");
+  await screenshot("14-service-online-restored.png", true);
+  await waitToastsGone();
+
+  // 9. Responsive mobile viewport check and screenshot (including IP column).
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await sleep(400);
-  const mobileMetrics = await evaluate("({ innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth, appVisible: !document.getElementById('app-view').classList.contains('hidden') })");
-  ok(mobileMetrics.appVisible === true && mobileMetrics.scrollWidth <= mobileMetrics.innerWidth + 1, "mobile 390px layout has no horizontal page overflow (scrollWidth=" + mobileMetrics.scrollWidth + ")");
+  const mobileMetrics = await evaluate("(() => { const bar = document.getElementById('service-bar').getBoundingClientRect(); const btn = document.getElementById('service-toggle-btn').getBoundingClientRect(); return { innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth, appVisible: !document.getElementById('app-view').classList.contains('hidden'), barInside: bar.left >= -0.5 && bar.right <= window.innerWidth + 0.5, btnInside: btn.left >= -0.5 && btn.right <= window.innerWidth + 0.5 && btn.height >= 36 }; })()");
+  ok(mobileMetrics.appVisible === true && mobileMetrics.scrollWidth <= mobileMetrics.innerWidth + 1 && mobileMetrics.barInside && mobileMetrics.btnInside, "mobile 390px layout has no horizontal page overflow and service bar/button fit (scrollWidth=" + mobileMetrics.scrollWidth + ")");
   await screenshot("07-mobile.png");
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await evaluate("(() => { const wrap = document.querySelector('.users-panel .table-wrap'); const target = Array.from(wrap.querySelectorAll('thead th')).find(th => th.textContent.trim() === 'IP 地址'); wrap.scrollLeft = Math.max(0, target.offsetLeft - 16); wrap.scrollIntoView({ block: 'start' }); window.scrollBy(0, -72); return wrap.scrollLeft; })()");
+  await sleep(350);
+  const mobileIP = await evaluate("(() => { const wrap = document.querySelector('.users-panel .table-wrap'); const row = Array.from(document.querySelectorAll('#users-body tr')).find(tr => tr.querySelector('.user-name')?.textContent === 'demo_linxia'); const cell = row ? row.querySelector('.ip-cell') : null; const wr = wrap.getBoundingClientRect(); const cr = cell ? cell.getBoundingClientRect() : null; return { innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth, scrollLeft: wrap.scrollLeft, text: cell ? cell.innerText : '', cellVisible: !!cell && cr.width > 100 && cr.left >= wr.left - 2 && cr.right <= wr.right + 2 && cr.right <= window.innerWidth + 0.5 }; })()");
+  ok(mobileIP.scrollWidth <= mobileIP.innerWidth + 1 && mobileIP.scrollLeft > 100 && mobileIP.cellVisible && mobileIP.text.includes("2001:db8:10::21") && mobileIP.text.includes("198.51.100.21") && mobileIP.text.includes("203.0.113.10"), "mobile 390px IP column is reachable via table-local horizontal scroll with all IPv6/IPv4 history readable and no page overflow");
+  await screenshot("07b-mobile-ip-column.png");
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: desktopWidth, height: desktopHeight, deviceScaleFactor: 1, mobile: false });
   await sleep(250);
 
   // 10. Removing the HttpOnly cookie makes the next 2s poll hit 401 and auto-return to login.
@@ -488,6 +569,15 @@ async function main() {
   ok(lostElapsed <= 3200, "401 from polling returned to login automatically with expired-session message in " + lostElapsed + " ms");
   ok((await evaluate("document.getElementById('login-password').value === '' && !document.getElementById('login-submit').disabled")) === true, "expired-session login form is empty and usable");
   await screenshot("08-session-expired.png");
+
+  // 10b. The login screen itself must also fit a 390px mobile viewport.
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(300);
+  const mobileLogin = await evaluate("(() => { const form = document.getElementById('login-form').getBoundingClientRect(); const user = document.getElementById('login-username').getBoundingClientRect(); const pass = document.getElementById('login-password').getBoundingClientRect(); return { innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth, formInside: form.left >= -0.5 && form.right <= window.innerWidth + 0.5 && form.width > 200, inputsInside: user.left >= -0.5 && user.right <= window.innerWidth + 0.5 && pass.left >= -0.5 && pass.right <= window.innerWidth + 0.5, visible: !document.getElementById('login-view').classList.contains('hidden') }; })()");
+  ok(mobileLogin.visible && mobileLogin.scrollWidth <= mobileLogin.innerWidth + 1 && mobileLogin.formInside && mobileLogin.inputsInside, "mobile 390px login terminal: no overflow and form/inputs fit viewport (scrollWidth=" + mobileLogin.scrollWidth + ")");
+  await screenshot("09-login-mobile.png");
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: desktopWidth, height: desktopHeight, deviceScaleFactor: 1, mobile: false });
+  await sleep(200);
 
   // 11. Browser error channels: no uncaught JS exceptions, no console.error calls.
   // Expected 401 network messages from the deliberate bad-login/expiry tests are
@@ -514,7 +604,7 @@ async function main() {
   });
   ok(unexpectedLogErrors.length === 0, "browser network log contains only expected 401 responses from deliberate auth checks (" + logErrors.length + " entries; no application errors)");
 
-  logLine("BROWSER TEST PASS: " + checks + " checks; fake demo fixtures only; screenshots written to admin_ui/screenshots/");
+  logLine("BROWSER TEST PASS: " + checks + " checks; fake demo fixtures only; screenshots written to " + path.relative(repoRoot, screenshotsDir).replace(/\\/g, "/") + "/");
 }
 
 try {

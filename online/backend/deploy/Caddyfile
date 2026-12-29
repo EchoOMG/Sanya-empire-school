@@ -17,7 +17,8 @@
 
 # Shared backend proxy. Caddy has no trusted_proxies configured here, so its
 # default reverse_proxy behavior overwrites client-supplied X-Forwarded-* with
-# the real remote address. The relay trusts X-Forwarded-For only on loopback.
+# the real remote address (verified against Caddy v2.11.9 in v0.3 testing).
+# The relay trusts X-Forwarded-For only from TRUST_PROXY_CIDRS (default loopback).
 (backend_proxy) {
 	reverse_proxy 127.0.0.1:8080 {
 		health_uri /api/healthz
@@ -54,9 +55,18 @@
 		respond "ok" 200
 	}
 
+	# Admin dashboard static UI: /admin, /admin/, /admin/* serve the
+	# self-contained admin page instead of falling back to the root P1 SPA.
+	@admin_ui path /admin /admin/ /admin/*
+	handle @admin_ui {
+		root * /srv/sanya/www
+		# Never heuristically cache the admin SPA shell; it is replaced on upgrades.
+		header Cache-Control "no-store, max-age=0"
+		rewrite * /admin/index.html
+		file_server
+	}
+
 	# Web game build. SPA fallback to index.html for client-side routes.
-	# Admin dashboard: copy admin_ui/index.html to /srv/sanya/www/admin/index.html
-	# and open https://<host>/admin/ (same-origin APIs + Cookie; no extra vhost).
 	handle {
 		root * /srv/sanya/www
 		try_files {path} /index.html

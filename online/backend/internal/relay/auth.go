@@ -109,33 +109,6 @@ func (a *App) verifyPassword(ctx context.Context, password, hash string) (bool, 
 	return match, err
 }
 
-// clientIP trusts X-Forwarded-For only when the TCP peer is loopback (local
-// Caddy). It uses the right-most value, which Caddy sets/overwrites.
-func clientIP(r *http.Request) string {
-	remoteHost, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		remoteHost = r.RemoteAddr
-	}
-	remoteIP := net.ParseIP(strings.Trim(remoteHost, "[]"))
-	if remoteIP != nil && remoteIP.IsLoopback() {
-		vals := r.Header.Values("X-Forwarded-For")
-		if len(vals) > 0 {
-			last := vals[len(vals)-1]
-			if i := strings.LastIndexByte(last, ','); i >= 0 {
-				last = last[i+1:]
-			}
-			last = strings.TrimSpace(last)
-			if ip := net.ParseIP(last); ip != nil {
-				return ip.String()
-			}
-		}
-	}
-	if remoteIP != nil {
-		return remoteIP.String()
-	}
-	return remoteHost
-}
-
 // originAllowed permits requests with no Origin (native Godot/curl clients),
 // same-host browser Origins, and explicitly allow-listed Origins. Cross-site
 // cookies are additionally blocked by SameSite=Strict and __Host- scoping.
@@ -285,7 +258,19 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ip := clientIP(r)
+	ip := a.clientIP(r)
+	statusCtx, cancelStatus := context.WithTimeout(r.Context(), 2*time.Second)
+	st, stErr := a.store.ServiceState(statusCtx)
+	cancelStatus()
+	if stErr != nil {
+		a.log.Error("register service state lookup failed", "err", stErr)
+		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
+		return
+	}
+	if !st.Online {
+		writeServiceOffline(w)
+		return
+	}
 	if ok, retry := a.registerIP.take(ip, time.Now()); !ok {
 		setRetryAfter(w, retry)
 		writeAPIError(w, apiError{status: http.StatusTooManyRequests, code: "rate_limited", message: "操作过于频繁，请稍后重试"})
@@ -297,33 +282,26 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 		a.respondHashError(w, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-	now := time.Now()
-	user, err := a.store.CreateUser(ctx, req.Username, normalizeUsername(req.Username), hash, now)
-	if errors.Is(err, ErrUsernameTaken) {
-		writeAPIError(w, apiError{status: http.StatusConflict, code: "username_taken", message: "用户名已存在"})
-		return
-	}
-	if err != nil {
-		a.log.Error("create user failed", "err", err)
-		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
-		return
-	}
 	token, tokenHash, err := newSessionToken()
 	if err != nil {
 		a.log.Error("generate session token failed", "err", err)
 		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
 		return
 	}
-	now = time.Now()
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	now := time.Now()
 	expires := now.Add(a.cfg.SessionTTL)
-	if err := a.store.CreateSession(ctx, tokenHash[:], user.ID, now, expires); err != nil {
-		if errors.Is(err, ErrAccountBanned) {
-			writeAPIError(w, apiError{status: http.StatusForbidden, code: "account_banned", message: "该账号已被封禁"})
-			return
-		}
-		a.log.Error("create session failed", "err", err)
+	user, err := a.store.CreateUserAndSession(ctx, req.Username, normalizeUsername(req.Username), hash, tokenHash[:], now, expires, ip)
+	switch {
+	case errors.Is(err, ErrServiceOffline):
+		writeServiceOffline(w)
+		return
+	case errors.Is(err, ErrUsernameTaken):
+		writeAPIError(w, apiError{status: http.StatusConflict, code: "username_taken", message: "用户名已存在"})
+		return
+	case err != nil:
+		a.log.Error("create user session failed", "err", err)
 		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
 		return
 	}
@@ -345,8 +323,20 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, apiError{status: http.StatusBadRequest, code: "invalid_request", message: "用户名或密码格式不正确"})
 		return
 	}
+	statusCtx, cancelStatus := context.WithTimeout(r.Context(), 2*time.Second)
+	st, stErr := a.store.ServiceState(statusCtx)
+	cancelStatus()
+	if stErr != nil {
+		a.log.Error("login service state lookup failed", "err", stErr)
+		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
+		return
+	}
+	if !st.Online {
+		writeServiceOffline(w)
+		return
+	}
 	norm := normalizeUsername(req.Username)
-	ip := clientIP(r)
+	ip := a.clientIP(r)
 	if ok, retry := a.loginIP.take(ip, time.Now()); !ok {
 		setRetryAfter(w, retry)
 		writeAPIError(w, apiError{status: http.StatusTooManyRequests, code: "rate_limited", message: "操作过于频繁，请稍后重试"})
@@ -404,7 +394,11 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	defer cancelDB()
 	now := time.Now()
 	expires := now.Add(a.cfg.SessionTTL)
-	if err := a.store.CreateLoginSession(dbCtx, tokenHash[:], user.ID, now, expires); err != nil {
+	if err := a.store.CreateLoginSession(dbCtx, tokenHash[:], user.ID, now, expires, ip); err != nil {
+		if errors.Is(err, ErrServiceOffline) {
+			writeServiceOffline(w)
+			return
+		}
 		if errors.Is(err, ErrAccountBanned) {
 			writeAPIError(w, apiError{status: http.StatusForbidden, code: "account_banned", message: "该账号已被封禁"})
 			return
@@ -445,13 +439,41 @@ func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
+	st, err := a.store.ServiceState(ctx)
+	if err != nil {
+		a.log.Error("me service state lookup failed", "err", err)
+		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
+		return
+	}
+	if !st.Online {
+		writeServiceOffline(w)
+		return
+	}
 	user, err := a.authenticate(ctx, r)
 	if errors.Is(err, ErrNoSession) {
+		// If offline happened between the state read and session lookup, report
+		// the precise offline 503 rather than a generic 401.
+		checkCtx, cancelCheck := context.WithTimeout(r.Context(), 2*time.Second)
+		if st2, sErr := a.store.ServiceState(checkCtx); sErr == nil && !st2.Online {
+			cancelCheck()
+			writeServiceOffline(w)
+			return
+		}
+		cancelCheck()
 		writeAPIError(w, apiError{status: http.StatusUnauthorized, code: "unauthorized", message: "未登录或会话已失效"})
 		return
 	}
 	if err != nil {
 		a.log.Error("load session failed", "err", err)
+		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
+		return
+	}
+	if err := a.store.RecordUserIPIfOnline(ctx, user.ID, a.clientIP(r), IPSourceMe, time.Now()); err != nil {
+		if errors.Is(err, ErrServiceOffline) {
+			writeServiceOffline(w)
+			return
+		}
+		a.log.Error("record me IP failed", "err", err)
 		writeAPIError(w, apiError{status: http.StatusInternalServerError, code: "internal_error", message: "服务内部错误"})
 		return
 	}
