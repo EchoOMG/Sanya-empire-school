@@ -1,5 +1,7 @@
 # 在线中继后端 v0.3.0（Go + SQLite）
 
+> **范围提示（2026-12-30 晚）**：本目录是仓库公开的 **v0.3.0** 后端源码快照，**不是当前线上版本**。线上 `sanya-relay` 已升级到 **v0.7.2**（单世界、持久聊天、撤回原文存档等），其源码与私有部署材料不在本仓库；当前线上进度、能力与边界见 [`../ONLINE_PROGRESS.md`](../ONLINE_PROGRESS.md)。下文只描述本目录的 v0.3.0 源码。
+
 面向「三亚中学校园复刻」在线版的轻量后端稳定源码：玩家账号与会话、房间/位置中继、持久化联机服务总开关、管理员用户 IP 台账与独立管理后台 API。**本目录是公开的 v0.3.0 稳定快照**；总览见 [`../ONLINE_PROGRESS.md`](../ONLINE_PROGRESS.md)，协议见 [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)，安全边界见 [`../docs/SECURITY.md`](../docs/SECURITY.md)。
 
 > 仓库不包含真实 env、口令/Argon2id 哈希、Cookie、SQLite 数据库、私钥、管理端截图、日志或编译产物。`deploy/` 是通用模板；测试中的 IP 使用文档保留网段或 RFC1918 合成夹具。
@@ -39,7 +41,7 @@ backend/
 - **公开服务状态**：`GET /api/service/status` → `200 {"online":bool,"offlineSince":RFC3339|null}`；仅公开状态，不泄露人数、IP 或管理信息。
 - **用户 IP 台账（仅管理员）**：SQLite `user_ips` 记录成功注册/登录、已认证 `/api/me` 与已建立 WS 的规范 IP（来源 `register|login|ws|me`、首次/最近时间毫秒、次数）。`GET /api/admin/users` 每项返回 `lastIp` 与按最近时间倒序的 `ips[]`；无记录为空字符串/空数组。玩家 API/WS/公开状态永不返回 IP；失败或封禁登录不登记 IP。
 - **可信代理解析**：`TRUST_PROXY_CIDRS` 默认仅回环 `127.0.0.0/8,::1/128`（空值表示不信任转发头）。仅当直接对端属于受信 CIDR 才读取 `X-Forwarded-For`，从右向左跳过受信代理取第一个非受信地址；非法/过长/过多链路回退直接对端。模板 Caddy 不设 `trusted_proxies`，默认以真实远端覆盖伪造头。
-- **机械侧栏管理后台**：稳定侧栏布局 + 服务总控条（`SERVICE ONLINE` / `SERVICE OFFLINE`、一键下线确认、恢复联机）+ 用户 `IP 地址` 列 + 既有用户/审计/封禁操作。**不包含**开发中的 v0.4 电话列、行为日志或删除用户界面。
+- **机械侧栏管理后台**：稳定侧栏布局 + 服务总控条（`SERVICE ONLINE` / `SERVICE OFFLINE`、一键下线确认、恢复联机）+ 用户 `IP 地址` 列 + 既有用户/审计/封禁操作。**本 v0.3.0 快照不包含** v0.4 起新增的电话列、行为日志或删除用户界面；相关能力属于后续版本，源码不在本快照。
 - **沿用并兼容**：玩家账号/Argon2id/Cookie、6 位房码 ≤8 人、WS 协议 `1`、踢出 4001、封禁 4003、管理动作与审计、`__Host-sidadmin` 独立管理员内存会话。
 
 ## 环境与构建
