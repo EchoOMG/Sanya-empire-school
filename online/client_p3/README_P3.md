@@ -1,10 +1,10 @@
 # P3 + PPT 桌面客户端 · 公开源码快照（Godot/Web）
 
-> **范围提示（2026-12-30 晚）**：本目录是仓库公开的 **P3 + PPT** 可构建工程快照，**不是当前线上桌面版**；线上已升级为 **P7**（第三人称 + 聊天），P7 源码未进入本仓库。当前进度、能力与验证边界见 [`../ONLINE_PROGRESS.md`](../ONLINE_PROGRESS.md)；下文只描述 P3 + PPT 快照。
+> **范围提示（2026-12-31 晨）**：本目录是仓库公开的 **P3 + PPT** 可构建工程快照，**不是当前线上桌面版、不含短信注册/绑定与新版统一蓝白校服**；线上桌面已为 **P7 最终合并版**（短信注册/绑定 + 统一蓝白校服 + 第三人称/聊天），P7 源码未进入本仓库。当前进度、能力与验证边界见 [`../ONLINE_PROGRESS.md`](../ONLINE_PROGRESS.md)；下文只描述 P3 + PPT 快照。
 
 本目录是「**P3 + PPT**」的 Godot 4.8 可构建工程快照：强制账号验证门禁、联机服务总开关感知（`SERVICE OFFLINE`）、房间/位置同步、既有校园探索，以及 19 号楼中庭 LED 的 **33 页公开授权 WebP 课件轮播**。
 
-- **线上入口**：<https://8-163-119-163.sslip.io/>（当前线上已是 P7；桌面版 Chrome，需键盘鼠标与 WebGL2）
+- **线上入口**：<https://8-163-119-163.sslip.io/>（当前线上已是 P7 最终合并版；桌面版 Chrome，需键盘鼠标与 WebGL2）
 - **当前总览**：[`../ONLINE_PROGRESS.md`](../ONLINE_PROGRESS.md)
 - 旧 P2 工程仍保留在 [`../client/`](../client/README_P2.md)
 
@@ -15,7 +15,7 @@
 - **Godot 4.8 stable**；Web 导出需安装同版本 Web 导出模板。桌面 Chrome。
 - 打开 `project.godot` 后等待首次导入（`.godot/` 会在本地重新生成）；主场景 `main.tscn`。`*.import` 是必要的导入元数据，保留；`launch_windows.bat` 可用 `GODOT_EXE` 指定 Godot 可执行文件。
 - 原生/编辑器联机调试：`godot --path online/client_p3 -- --online-base <RELAY_BASE_URL>`，或设置环境变量 `SANYA_RELAY_BASE_URL`。Web 导出自动使用同源 `window.location.origin` 并切换 `ws(s)://.../ws`。
-- 本次整理未在发布机重新运行 Godot 导入、导出或浏览器回归（环境无可用 Godot 可执行文件）；以下导出要点是操作说明。本快照对应的 P3 + PPT 当时已完成线上稳定验收；当前线上桌面端已迭代为 P7（见 [`../ONLINE_PROGRESS.md`](../ONLINE_PROGRESS.md)）。
+- 本次整理未在发布机重新运行 Godot 导入、导出或浏览器回归（环境无可用 Godot 可执行文件）；以下导出要点是操作说明。本快照对应的 P3 + PPT 当时已完成线上稳定验收；当前线上桌面端已迭代为 P7 最终合并版（见 [`../ONLINE_PROGRESS.md`](../ONLINE_PROGRESS.md)）。
 
 ## Web 导出要点
 
